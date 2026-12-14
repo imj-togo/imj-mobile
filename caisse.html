@@ -291,7 +291,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.14-5";
+const VERSION_CAISSE = "2026.12.14-6";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -529,7 +529,19 @@ async function entrer() {
   } finally { bouton.disabled = false; }
 }
 
+// Un « retour » touche par erreur quittait la page ; sans Internet, la tablette affichait « hors ligne ».
+function poserGardeRetour() {
+  if (!(history.state && history.state.garde)) history.pushState({ garde: true }, "");
+}
+window.addEventListener("click", poserGardeRetour, true);
+window.addEventListener("popstate", poserGardeRetour);
+
 function changerLeMotDePasse() {
+  // Le reglage a besoin d'Internet : sans lui, la tablette resterait bloquee sur cet ecran.
+  if (!navigator.onLine || !enLigne) {
+    alert("Pas d'Internet pour le moment : on ne peut pas régler la tablette. Continue à travailler, et réessaie quand la connexion revient.");
+    return;
+  }
   if (!confirm("Régler de nouveau la tablette ? Les remises qui n'ont pas encore été envoyées restent gardées.")) return;
   localStorage.removeItem("imjc_session");
   afficherEcran("reglage");
