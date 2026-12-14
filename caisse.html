@@ -188,7 +188,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.11-2";
+const VERSION_CAISSE = "2026.12.14-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -536,7 +536,7 @@ function chercherCarnet() {
   if (!trouves.length) {
     zone.innerHTML = "";
     info.textContent = carnets.length
-      ? "Aucun carnet ordinaire actif ne correspond. Un carnet bloqué, ou un numéro inconnu : le retrait se fait dans Core."
+      ? "Aucun carnet ordinaire actif ne correspond. Vérifie le numéro. Un carnet bloqué se paie dans Core, page Carnets bloqués."
       : "La liste des carnets n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL des retraits doit avoir été lancé).";
     return;
   }
@@ -571,7 +571,7 @@ function afficherCarnet() {
   if (!carnet) { fermerRetrait(); return; }
   document.getElementById("ret-carte").className = "carte";
   document.getElementById("ret-titre").textContent = `${carnet.nom_client} — carnet ${carnet.numero_carnet}${carnet.code_agent ? " (" + carnet.code_agent + ")" : ""}`;
-  document.getElementById("ret-refus").textContent = carnet.refus ? carnet.refus.replace(/ Son retrait se fait par une demande.*$/, "") + " Le retrait se fait dans Core." : "";
+  document.getElementById("ret-refus").textContent = carnet.refus ? carnet.refus.replace(/ Son retrait se fait par une demande.*$/, "") + " Ne paie pas : Core refuse aussi ce retrait." : "";
   const deja = pagesDejaRetirees(carnet);
   const pages = (carnet.pages || []).filter(p => !deja.has(p.cycle_id));
   let html = "";
