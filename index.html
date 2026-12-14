@@ -1121,6 +1121,11 @@ async function verifierSessionExistante() {
       delete session.empreinte_mot_de_passe;
       await stockerObjet("session", session);
     }
+    if (session.verrouillee) {     // « Sortir » sans Internet : le mot de passe suffit pour revenir
+      document.getElementById("login-code").value = session.code;
+      verifierTelephoneAnnule();
+      return;
+    }
     afficherApp(session);
   }
 }
@@ -1238,6 +1243,10 @@ async function seConnecter() {
   if (await motDePasseDeLaSession(sessionExistante, code, motDePasse)) {
     // Reconnexion hors-ligne : on ne revalide pas le mot de passe aupres du
     // serveur (impossible sans internet), on fait confiance a la session locale.
+    if (sessionExistante.verrouillee) {
+      delete sessionExistante.verrouillee;
+      await stockerObjet("session", sessionExistante);
+    }
     afficherApp(sessionExistante);
     return;
   }
@@ -1276,7 +1285,9 @@ async function seConnecter() {
     afficherApp(session);
 
   } catch (erreur) {
-    messageEl.textContent = "Pas de connexion internet. Necessaire pour la premiere connexion.";
+    messageEl.textContent = sessionExistante && sessionExistante.code === code
+      ? "Mot de passe incorrect. Retape-le : pas besoin d'Internet pour revenir."
+      : "Pas de connexion internet. Necessaire pour la premiere connexion.";
   }
 }
 
@@ -1285,16 +1296,42 @@ async function seDeconnecter() {
   const avertissement = Number(enAttente) > 0
     ? `${enAttente} element(s) ne sont pas encore synchronises : ils restent dans le telephone. Chacun part quand l'agent qui l'a saisi se reconnecte sur ce telephone et appuie sur « Synchroniser ».\n\n`
     : "";
-  if (!confirm(`${avertissement}Se deconnecter ? Il faudra une connexion internet pour se reconnecter.`)) return;
-  // Vraie deconnexion : la session (jetons + empreinte) est effacee du telephone.
-  await supprimerObjet("session", "agent");
+  if (!confirm(`${avertissement}Sortir de l'application ? Il faudra ton mot de passe pour revenir.`)) return;
+  // L'appli se ferme tout de suite, mais la session n'est effacee que si Internet passe : avant, un
+  // « Sortir » touche par erreur sans reseau bloquait l'agent jusqu'au retour d'Internet.
+  const sessionFermee = await lireObjet("session", "agent");
+  if (sessionFermee) {
+    sessionFermee.verrouillee = true;
+    await stockerObjet("session", sessionFermee);
+  }
   fermerMenu();
   document.getElementById("ecran-app").className = "cache";
   document.getElementById("ecran-connexion").className = "visible";
   document.getElementById("login-mdp").value = "";
+  document.getElementById("login-message").textContent = "";
   codeAgentConnecte = null;
   mettreAJourBandeauEnvoi(0);
+  // Vraie deconnexion (jetons + empreinte effaces), si l'agent n'est pas revenu entre-temps.
+  if (await internetPasse()) {
+    const session = await lireObjet("session", "agent");
+    if (session && session.verrouillee) await supprimerObjet("session", "agent");
+  }
 }
+
+// ---- Le bouton « retour » du telephone ----
+// Sans Internet, un « retour » touche par erreur quittait l'appli pour une page « hors ligne », et ce qui
+// etait tape etait perdu. Il ferme maintenant le menu, ou revient a l'ecran Mise ; il ne quitte plus l'appli.
+// La garde se pose au premier appui : le navigateur ignore celle qui est posee sans geste de l'agent.
+function poserGardeRetour() {
+  if (!(history.state && history.state.garde)) history.pushState({ garde: true }, "");
+}
+window.addEventListener("click", poserGardeRetour, true);
+window.addEventListener("popstate", () => {
+  poserGardeRetour();
+  if (!codeAgentConnecte) return;
+  if (document.getElementById("menu").className === "visible") fermerMenu();
+  else if (pageCourante !== "mise") allerA("mise");
+});
 
 function afficherApp(session) {
   document.getElementById("header-nom").textContent = `${session.nom} (${session.code})`;
