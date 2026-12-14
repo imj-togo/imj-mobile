@@ -68,7 +68,8 @@
 
 <header>
   <h1>IMJ — Caisse</h1>
-  <span class="version" id="version"></span>
+  <span style="display:flex; align-items:center; gap:14px;"><span class="version" id="version"></span>
+  <button id="bouton-sortir" class="cache" onclick="sortir()" style="width:auto; margin:0; padding:10px 20px; background:white; color:#002A7D; font-size:16px;">Sortir</button></span>
 </header>
 
 <div id="bandeau-reglage" class="bandeau rouge cache"></div>
@@ -84,6 +85,20 @@
       <input type="password" id="reglage-mdp" placeholder="Mot de passe de la tablette" autocomplete="new-password">
       <button onclick="reglerTablette()">Régler cette tablette</button>
       <div class="erreur" id="reglage-message"></div>
+    </div>
+  </section>
+
+  <!-- La caisse est fermee (bouton Sortir) : le mot de passe pour y revenir -->
+  <section id="ecran-verrou" class="cache">
+    <div class="carte" style="max-width:480px; margin:30px auto;">
+      <h2>IMJ Caisse est fermé</h2>
+      <p>Ce qui a été enregistré est gardé, et continue de partir vers Core. Tape le mot de passe de la tablette pour revenir.</p>
+      <div class="petit" id="verrou-attente"></div>
+      <form onsubmit="entrer(); return false;">
+        <input type="password" id="verrou-mdp" placeholder="Mot de passe" autocomplete="off">
+        <button id="verrou-bouton">Entrer</button>
+      </form>
+      <div class="erreur" id="verrou-message"></div>
     </div>
   </section>
 
@@ -146,6 +161,8 @@
           <div class="carte">
             <h2>Retraits payés aujourd'hui</h2>
             <div id="ret-historique"></div>
+            <button id="recus-du-jour" class="cache" onclick="partagerRecusDuJour()">Envoyer tous les reçus du jour à l'imprimeur</button>
+            <div class="erreur" id="recus-message"></div>
           </div>
         </div>
         <div>
@@ -165,7 +182,12 @@
               <div class="coche">✓</div>
               <p id="ret-confirmation-texte" style="font-size:18px; margin-top:10px;"></p>
               <div class="petit" id="ret-confirmation-detail"></div>
-              <button onclick="fermerConfirmationRetrait()">OK</button>
+              <canvas id="recu-image" style="width:100%; max-width:380px; border:1px solid #C9D2DE; border-radius:8px; margin-top:14px;"></canvas>
+              <button id="recu-partager" onclick="partagerRecu()" style="background:#0D581A;">Envoyer à l'imprimeur (WhatsApp)</button>
+              <p class="petit">Le même reçu que dans Core : une feuille A4, copie client et copie IMJ. Choisis WhatsApp, puis l'imprimeur.</p>
+              <button class="secondaire" onclick="demanderNomCaissiere()" style="font-size:15px; padding:10px;">Changer le nom de la caissière</button>
+              <div class="erreur" id="recu-message"></div>
+              <button onclick="fermerConfirmationRetrait()">Terminer</button>
             </div>
           </div>
         </div>
@@ -188,7 +210,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.14-2";
+const VERSION_CAISSE = "2026.12.14-3";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -299,6 +321,37 @@ function jourDuBureau(date) { return FORMAT_JOUR.format(date); }
 let enLigne = navigator.onLine;
 let sessionARefaire = false;
 
+// Demande au serveur : "ok", "refuse" (mauvais mot de passe) ou "hors_ligne".
+async function connecter(motDePasse) {
+  let reponse, donnees;
+  try {
+    reponse = await fetchAvecDelai(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: EMAIL_TABLETTE, password: motDePasse }),
+    }, 15000);
+    if ([400, 401, 403, 422].includes(reponse.status)) return "refuse";
+    if (!reponse.ok) return "hors_ligne";
+    donnees = await reponse.json();
+  } catch (erreur) {
+    return "hors_ligne";
+  }
+  ecrire("session", { access_token: donnees.access_token, refresh_token: donnees.refresh_token, expires_at: Date.now() + donnees.expires_in * 1000 });
+  sessionARefaire = false;
+  enLigne = true;
+  try {     // pour rentrer sans Internet : une empreinte lente, jamais le mot de passe
+    const sel = crypto.getRandomValues(new Uint8Array(16));
+    ecrire("empreinte", { sel: Array.from(sel), valeur: await empreinte(motDePasse, sel) });
+  } catch (erreur) { /* sans empreinte, il faudra Internet pour rentrer */ }
+  return "ok";
+}
+
+async function empreinte(motDePasse, sel) {
+  const cle = await crypto.subtle.importKey("raw", new TextEncoder().encode("caisse:" + motDePasse), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: sel, iterations: 300000, hash: "SHA-256" }, cle, 256);
+  return Array.from(new Uint8Array(bits)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function reglerTablette() {
   const champ = document.getElementById("reglage-mdp");
   const message = document.getElementById("reglage-message");
@@ -306,26 +359,57 @@ async function reglerTablette() {
   champ.value = "";
   message.textContent = "";
   if (!motDePasse) { message.textContent = "Tape le mot de passe de la tablette de la caisse."; return; }
+  const resultat = await connecter(motDePasse);
+  if (resultat === "refuse") { message.textContent = "Mot de passe incorrect (ou la tablette de la caisse n'est pas encore créée dans IMJ Core)."; return; }
+  if (resultat === "hors_ligne") { message.textContent = "Pas de connexion Internet. Elle est nécessaire pour régler la tablette la première fois."; return; }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  ecrire("verrou", false);
+  afficherEcran("remise");
+  synchroniser();
+}
+
+// ---- Sortir et revenir : la session reste (les envois continuent), mais l'ecran est ferme. ----
+async function sortir() {
+  if (paiementEnCours || enregistrement) return;
+  const enSaisie = document.getElementById("remise-montant").value || verifie || Object.values(saisiesPages).some(x => x.cases);
+  if (!confirm(enSaisie && (agentChoisi || carnetChoisi !== null) ? "Sortir ? Ce qui est tapé et pas encore validé sera perdu." : "Sortir de la caisse ?")) return;
+  agentChoisi = null;
+  saisiesPages = {};
+  fermerRetrait();
+  document.getElementById("carte-detail").className = "carte cache";
+  document.getElementById("carte-confirmation").className = "carte cache";
+  document.getElementById("ret-confirmation").className = "carte cache";
+  recuOuvert = null;
+  document.getElementById("ret-recherche").value = "";
+  document.getElementById("ret-resultats").innerHTML = "";
+  ecrire("verrou", true);
+  afficherEcran("verrou");
+  const enAttente = (await listerRemises()).concat(await listerRetraits()).filter(r => !r.envoye).length;
+  document.getElementById("verrou-attente").textContent = enAttente
+    ? `${enAttente} opération(s) pas encore envoyée(s) : laisse la tablette allumée et connectée à Internet.`
+    : "Tout est envoyé : tu peux éteindre la tablette.";
+  synchroniser();
+}
+
+async function entrer() {
+  const champ = document.getElementById("verrou-mdp"), message = document.getElementById("verrou-message"), bouton = document.getElementById("verrou-bouton");
+  const motDePasse = champ.value;
+  champ.value = "";
+  message.textContent = "";
+  if (!motDePasse) { message.textContent = "Tape le mot de passe."; return; }
+  bouton.disabled = true;
   try {
-    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: EMAIL_TABLETTE, password: motDePasse }),
-    }, 15000);
-    if (!reponse.ok) {
-      message.textContent = "Mot de passe incorrect (ou la tablette de la caisse n'est pas encore créée dans IMJ Core).";
-      return;
+    let resultat = await connecter(motDePasse);
+    if (resultat === "hors_ligne") {
+      const garde = lire("empreinte", null);
+      if (!garde) { message.textContent = "Pas de connexion Internet : il en faut une cette fois-ci pour revenir."; return; }
+      resultat = (await empreinte(motDePasse, new Uint8Array(garde.sel))) === garde.valeur ? "ok" : "refuse";
     }
-    const donnees = await reponse.json();
-    ecrire("session", { access_token: donnees.access_token, refresh_token: donnees.refresh_token, expires_at: Date.now() + donnees.expires_in * 1000 });
-    sessionARefaire = false;
-    enLigne = true;
-    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    if (resultat !== "ok") { message.textContent = "Mot de passe incorrect."; return; }
+    ecrire("verrou", false);
     afficherEcran("remise");
     synchroniser();
-  } catch (erreur) {
-    message.textContent = "Pas de connexion Internet. Elle est nécessaire pour régler la tablette la première fois.";
-  }
+  } finally { bouton.disabled = false; }
 }
 
 function changerLeMotDePasse() {
@@ -441,6 +525,8 @@ let remisesLocales = [];
 
 function afficherEcran(nom) {
   document.getElementById("ecran-reglage").className = nom === "reglage" ? "" : "cache";
+  document.getElementById("ecran-verrou").className = nom === "verrou" ? "" : "cache";
+  document.getElementById("bouton-sortir").className = nom === "remise" ? "" : "cache";
   document.getElementById("ecran-remise").className = nom === "remise" ? "" : "cache";
   if (nom === "remise") rafraichirTout();
   afficherEtat();
@@ -596,7 +682,7 @@ function verifierBloque(carnet) {
   }
   const calcul = calculerBloque(b, cases);
   if (calcul.total <= 0) { message.textContent = "Rien à payer selon le carnet du client. Montre le carnet à l'administratrice : elle décide."; return; }
-  verifie = { bloque: true, lignes: calcul.lignes, total: calcul.total, ecarts: calcul.ecarts };
+  verifie = { bloque: true, lignes: calcul.lignes, total: calcul.total, ecarts: calcul.ecarts, epargne: calcul.epargne, bonus: calcul.bonus };
   let html = "<table>" + calcul.lignes.map(l => {
     let remarque = "";
     if (l.ecart > 0) remarque = `<div class="petit" style="margin:0; color:#842029;">ÉCART : ${l.ecart} case(s) de plus sur le carnet que dans le logiciel (noté à la charge de l'agent).</div>`;
@@ -784,8 +870,19 @@ function demanderPaiement() {
   if (!carnet || !verifie || paiementEnCours) return;
   const explication = document.getElementById("ret-explication").value.replace(/\s+/g, " ").trim();
   if (verifie.ecarts && explication.length < 5) { message.textContent = "Écris ce que tu vois sur le carnet et ce que dit le client (au moins 5 caractères)."; return; }
+  if (!lire("nom_caissiere", "")) demanderNomCaissiere();
   if (!confirm(`Payer ${francs(verifie.total)} à ${carnet.nom_client} (carnet ${carnet.numero_carnet}) ?\n\nL'argent sort de la caisse. Core range le retrait.`)) return;
   payerRetrait(carnet, explication);
+}
+
+function telephoneDuCarnet(carnet) {
+  const b = infosBloque(carnet);
+  return (b ? b.telephone : ((carnet.pages || [])[0] || {}).telephone) || null;
+}
+function agentDuCarnet(carnet) {      // « NOM (CODE) », comme dans Core
+  if (!carnet.code_agent) return null;
+  const agent = lire("agents", []).find(a => a.code_agent === carnet.code_agent);
+  return agent ? `${agent.nom} (${agent.code_agent})` : String(carnet.code_agent);
 }
 
 async function payerRetrait(carnet, explication) {
@@ -804,6 +901,15 @@ async function payerRetrait(carnet, explication) {
       explication: v.ecarts ? explication.slice(0, 400) : null,
       fait_le: new Date().toISOString(),
       envoye: false,
+      // Pour le recu du client seulement (n'est pas envoye a Core).
+      recu: {
+        bloque: !!v.bloque,
+        telephone: telephoneDuCarnet(carnet),
+        agent: agentDuCarnet(carnet),
+        lignes: v.lignes.map(l => v.bloque ? { numero: l.numero, cases: l.cases, montant: l.epargne } : { numero: l.page.numero, cases: l.cases, montant: l.aPayer }),
+        epargne: v.bloque ? v.epargne : null,
+        bonus: v.bloque ? v.bonus : null,
+      },
     };
     await stockerRetrait(retrait);          // garde dans la tablette AVANT tout envoi
     retraitsLocaux = await listerRetraits();
@@ -811,6 +917,7 @@ async function payerRetrait(carnet, explication) {
     document.getElementById("ret-confirmation").className = "carte";
     document.getElementById("ret-confirmation-texte").textContent = `${francs(retrait.total_paye)} payés à ${carnet.nom_client}.`;
     document.getElementById("ret-confirmation-detail").textContent = "Enregistré sur la tablette, envoi à Core en cours…";
+    preparerRecu(retrait);
     carnetChoisi = null;
     verifie = null;
     document.getElementById("ret-recherche").value = "";
@@ -818,8 +925,8 @@ async function payerRetrait(carnet, explication) {
     rafraichirRetraits();
     await synchroniser();
     const apres = (await listerRetraits()).find(r => r.id_local === retrait.id_local);
-    document.getElementById("ret-confirmation-detail").textContent = apres && apres.envoye
-      ? "Envoyé. Core range le retrait (et prépare le reçu) dès que l'ordinateur du bureau est allumé et connecté."
+    if (recuOuvert && recuOuvert.id_local === retrait.id_local) document.getElementById("ret-confirmation-detail").textContent = apres && apres.envoye
+      ? "Envoyé. Core range le retrait dès que l'ordinateur du bureau est allumé et connecté."
       : "Pas d'Internet pour le moment : le retrait est gardé ici et partira tout seul.";
   } finally {
     paiementEnCours = false;
@@ -827,7 +934,225 @@ async function payerRetrait(carnet, explication) {
   }
 }
 
+// ---- Les recus a imprimer : LE MEME RECU QUE CORE (recus.py et contrats.py), en PDF A4 -----
+// Copie client + « coupez ici » + copie IMJ. Si le recu change dans Core, il change aussi ici.
+// Le recu est une liste de traces en millimetres, ecrite en PDF (vrai texte) ou dessinee en apercu.
+let recuOuvert = null, fichierRecu = null, fichierDuJour = null, cleDuJour = "";
+const FORMAT_JOUR_LONG = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU_DU_BUREAU, day: "2-digit", month: "2-digit", year: "numeric" });
+const RECU_FONCE = [0, 42, 125], RECU_TITRE = [5, 72, 179], RECU_GRIS = [120, 120, 120], RECU_FOND = [234, 241, 252], RECU_NOIR = [0, 0, 0];
+const logoRecu = new Image();
+logoRecu.onload = () => { cleDuJour = ""; preparerRecusDuJour(); };
+logoRecu.src = "logo.png";
+
+const mesure = document.createElement("canvas").getContext("2d");
+function largeurTexte(t, pt, gras) {          // en mm
+  mesure.font = `${gras ? "bold " : ""}100px Helvetica, Arial, "Liberation Sans", sans-serif`;
+  return mesure.measureText(t).width / 100 * pt / 2.8346;
+}
+function telephoneLisible(t) { return !t || /SANS-TEL-/i.test(t) ? "-" : String(t); }
+
+// Une copie du recu, a partir de la hauteur y0 (mm) : memes mesures que _entete_imj, _titre_section, _ligne.
+function copieDuRecu(r, y0, etiquette) {
+  const traces = [];
+  // Comme une case de fpdf : hauteur h, texte au milieu ; cote : gauche, centre ou droite entre x et x + l.
+  const ecrire = (t, x, y, h, pt, o = {}) => {
+    const texte = String(t).replace(/[’‘]/g, "'").replace(/[–—]/g, "-").replace(/œ/g, "oe").replace(/Œ/g, "OE").replace(/[\u202F\u00A0]/g, " ");
+    let gauche = x + 1;
+    if (o.cote === "centre") gauche = x + (o.l - largeurTexte(texte, pt, o.gras)) / 2;
+    if (o.cote === "droite") gauche = x + o.l - 1 - largeurTexte(texte, pt, o.gras);
+    traces.push({ genre: "texte", t: texte, x: gauche, y: y + h / 2 + 0.3 * pt / 2.8346, pt, gras: !!o.gras, couleur: o.couleur || RECU_NOIR });
+  };
+  const jour = FORMAT_JOUR_LONG.format(new Date(r.fait_le)), bloque = r.recu.bloque, avecAgent = !!r.recu.agent;
+  traces.push({ genre: "logo", x: 10, y: y0, l: 38, h: 38 * 221 / 569 });
+  ecrire("Initiative Mivoo pour la Jeunesse", 50, y0, 6.5, 14, { gras: true, couleur: RECU_FONCE });
+  ecrire("Logiciel IMJ CORE", 50, y0 + 6.5, 5, 10, { couleur: RECU_GRIS });
+  ecrire("Bè-Kpota Adidomé, non loin de l'EEPT d'Adidomé -- Tél : 92463539 -- imj.togo.officielle@gmail.com", 50, y0 + 11.5, 4.2, 8.5, { couleur: RECU_GRIS });
+  ecrire(etiquette, 165, y0, 6, 9.5, { gras: true, couleur: RECU_TITRE, cote: "droite", l: 35 });
+  traces.push({ genre: "trait", x1: 10, x2: 200, y: y0 + 20, e: 0.6, couleur: RECU_TITRE });
+  ecrire(bloque ? "Reçu de Paiement - Carnet Bloqué" : "Reçu de Retrait", 10, y0 + 23, 6, 12, { gras: true, couleur: RECU_TITRE, cote: "centre", l: 185 });
+  ecrire(`Date d'émission : ${jour}`, 10, y0 + 29, 5, 9, { cote: "centre", l: 185 });
+  let y = y0 + 36;
+  const section = (t) => {
+    traces.push({ genre: "fond", x: 15, y, l: 180, h: 6.5, couleur: RECU_FOND });
+    ecrire("  " + t, 15, y, 6.5, 11.5, { gras: true, couleur: RECU_FONCE });
+    y += 7;
+  };
+  const ligne = (nom, valeur, gras) => {
+    ecrire(nom, 15, y, 5.2, 10.5, { couleur: RECU_GRIS });
+    ecrire(valeur, 75, y, 5.2, gras ? 10.5 : 9.5, { gras });
+    y += 5.2;
+  };
+  section("Informations");
+  ligne("Client :", r.nom_client);
+  ligne("Téléphone :", telephoneLisible(r.recu.telephone));
+  ligne("Numéro de carnet :", r.numero_carnet);
+  if (bloque) ligne("Type de paiement :", "Retrait à l'échéance");
+  if (avecAgent) ligne("Agent :", r.recu.agent);
+  if (bloque) {
+    section("Détails du paiement");
+    ligne("Épargne du client :", `${r.recu.epargne} F`);
+    ligne("Bonus IMJ :", `+ ${r.recu.bonus} F`);
+    ligne("Montant versé au client :", `${r.total_paye} F`, true);
+    ligne("Date de la demande :", jour);
+    ligne("Date du paiement :", jour);
+  } else {
+    section("Détails du retrait");
+    ligne("Montant retiré :", `${r.total_paye} F`, true);
+    if (r.recu.lignes.length > 1) ligne("Nombre de pages retirées :", r.recu.lignes.length);
+    ligne("Date du retrait :", jour);
+  }
+  y += 3;
+  const cases = avecAgent ? ["Signature client", "Signature agent", "Reçu par"] : ["Signature client", "Reçu par"];
+  const l = avecAgent ? 63.3 : 95;
+  traces.push({ genre: "trait", x1: 10, x2: 10 + l * cases.length, y, e: 0.6, couleur: RECU_TITRE });
+  cases.forEach((t, i) => ecrire(t, 10 + l * i, y, 6, 9, { cote: "centre", l }));
+  const x = 10 + l * (cases.length - 1);
+  ecrire("Caisse : Tablette", x, y + 6, 3.5, 7.5, { cote: "centre", l, couleur: RECU_GRIS });
+  ecrire(`Nom : ${lire("nom_caissiere", "")}`, x, y + 9.5, 3.5, 7.5, { cote: "centre", l, couleur: RECU_GRIS });
+  return traces;
+}
+
+function feuilleDuRecu(r) {
+  const coupe = { genre: "trait", x1: 10, x2: 200, y: 148.5, e: 0.2, couleur: RECU_GRIS, pointille: true };
+  const texteCoupe = { genre: "texte", t: "coupez ici", x: 88 + (34 - 11.76) / 2, y: 148.5 + 0.79, pt: 7.5, gras: false, couleur: RECU_GRIS };
+  return [...copieDuRecu(r, 8, "COPIE CLIENT"), coupe, { genre: "fond", x: 88, y: 146.5, l: 34, h: 4, couleur: [255, 255, 255] }, texteCoupe, ...copieDuRecu(r, 154.5, "COPIE IMJ")];
+}
+
+function dessinerTraces(c, traces, e) {       // e : pixels par millimetre
+  const rgb = (k) => `rgb(${k.join(",")})`;
+  for (const t of traces) {
+    c.fillStyle = c.strokeStyle = t.couleur ? rgb(t.couleur) : "#000";
+    if (t.genre === "logo") { if (logoRecu.complete && logoRecu.naturalWidth) c.drawImage(logoRecu, t.x * e, t.y * e, t.l * e, t.h * e); }
+    else if (t.genre === "fond") c.fillRect(t.x * e, t.y * e, t.l * e, t.h * e);
+    else if (t.genre === "trait") { c.lineWidth = t.e * e; c.setLineDash(t.pointille ? [2 * e, 1.5 * e] : []); c.beginPath(); c.moveTo(t.x1 * e, t.y * e); c.lineTo(t.x2 * e, t.y * e); c.stroke(); }
+    else { c.font = `${t.gras ? "bold " : ""}${t.pt / 2.8346 * e}px Helvetica, Arial, "Liberation Sans", sans-serif`; c.textAlign = "left"; c.fillText(t.t, t.x * e, t.y * e); }
+  }
+}
+
+function tracesEnPdf(traces) {
+  const k = 72 / 25.4, n = (v) => v.toFixed(2), rgb = (q) => q.map(v => (v / 255).toFixed(3)).join(" ");
+  return traces.map(t => {
+    if (t.genre === "logo") return logoRecu.naturalWidth ? `q ${n(t.l * k)} 0 0 ${n(t.h * k)} ${n(t.x * k)} ${n((297 - t.y - t.h) * k)} cm /Logo Do Q` : "";
+    if (t.genre === "fond") return `${rgb(t.couleur)} rg ${n(t.x * k)} ${n((297 - t.y - t.h) * k)} ${n(t.l * k)} ${n(t.h * k)} re f`;
+    if (t.genre === "trait") return `q ${rgb(t.couleur)} RG ${n(t.e * k)} w ${t.pointille ? `[${n(2 * k)} ${n(1.5 * k)}] 0 d ` : ""}${n(t.x1 * k)} ${n((297 - t.y) * k)} m ${n(t.x2 * k)} ${n((297 - t.y) * k)} l S Q`;
+    return `BT ${rgb(t.couleur)} rg /${t.gras ? "Gras" : "Normal"} ${t.pt} Tf ${n(t.x * k)} ${n((297 - t.y) * k)} Td (${t.t.replace(/[\\()]/g, "\\$&")}) Tj ET`;
+  }).join("\n");
+}
+
+function latin1(texte) {      // les caracteres hors latin-1 deviennent « ? », comme dans Core
+  return Uint8Array.from(texte, x => { const n = x.codePointAt(0); return n < 256 ? n : 63; });
+}
+
+async function pdfDesRecus(retraits, nom) {
+  const morceaux = [], positions = [];
+  let taille = 0;
+  const ajouter = (x) => { const o = typeof x === "string" ? latin1(x) : x; morceaux.push(o); taille += o.length; };
+  const objet = (n, debut, octets, fin) => {
+    positions[n] = taille;
+    ajouter(`${n} 0 obj\n${debut}`); if (octets) ajouter(octets); ajouter(`${fin || ""}\nendobj\n`);
+  };
+  const canvas = document.createElement("canvas");
+  canvas.width = 569; canvas.height = 221;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#FFFFFF"; c.fillRect(0, 0, 569, 221);
+  if (logoRecu.naturalWidth) c.drawImage(logoRecu, 0, 0, 569, 221);
+  const logo = new Uint8Array(await (await new Promise(fini => canvas.toBlob(fini, "image/jpeg", 0.95))).arrayBuffer());
+  ajouter("%PDF-1.4\n");
+  objet(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  objet(2, `<< /Type /Pages /Count ${retraits.length} /Kids [${retraits.map((_, i) => `${6 + i * 2} 0 R`).join(" ")}] >>`);
+  objet(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  objet(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  objet(5, `<< /Type /XObject /Subtype /Image /Width 569 /Height 221 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${logo.length} >>\nstream\n`, logo, "\nendstream");
+  retraits.forEach((r, i) => {
+    const n = 6 + i * 2, dessin = latin1(tracesEnPdf(feuilleDuRecu(r)));
+    objet(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /Normal 3 0 R /Gras 4 0 R >> /XObject << /Logo 5 0 R >> >> /Contents ${n + 1} 0 R >>`);
+    objet(n + 1, `<< /Length ${dessin.length} >>\nstream\n`, dessin, "\nendstream");
+  });
+  const debutTable = taille, nombre = positions.length;
+  ajouter(`xref\n0 ${nombre}\n0000000000 65535 f \n` + positions.slice(1).map(x => `${String(x).padStart(10, "0")} 00000 n \n`).join(""));
+  ajouter(`trailer\n<< /Size ${nombre} /Root 1 0 R >>\nstartxref\n${debutTable}\n%%EOF\n`);
+  return new File(morceaux, nom, { type: "application/pdf" });
+}
+
+function dessinerApercu(r) {
+  const canvas = document.getElementById("recu-image"), c = canvas.getContext("2d"), e = 6;
+  canvas.width = 210 * e; canvas.height = 148 * e;
+  c.fillStyle = "#FFFFFF"; c.fillRect(0, 0, canvas.width, canvas.height);
+  dessinerTraces(c, copieDuRecu(r, 8, "COPIE CLIENT"), e);
+}
+
+// Le nom ecrit sous « Reçu par », comme dans Core. Demande une seule fois.
+function demanderNomCaissiere() {
+  const nom = (prompt("Nom de la caissière à écrire sur les reçus :", lire("nom_caissiere", "")) || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (!nom) return;
+  ecrire("nom_caissiere", nom);
+  cleDuJour = "";
+  preparerRecusDuJour();
+  if (recuOuvert) preparerRecu(recuOuvert);
+}
+
+// Le PDF est fait d'avance : le partage doit partir tout de suite quand elle touche le bouton.
+async function preparerRecu(r) {
+  recuOuvert = r;
+  fichierRecu = null;
+  document.getElementById("recu-message").textContent = "";
+  dessinerApercu(r);
+  const fichier = await pdfDesRecus([r], `recu_IMJ_carnet_${r.numero_carnet}.pdf`);
+  if (recuOuvert === r) fichierRecu = fichier;
+}
+
+function recusDuJour() {
+  const aujourdHui = jourDuBureau(new Date());
+  return retraitsLocaux.filter(r => r.recu && jourDuBureau(new Date(r.fait_le)) === aujourdHui).sort((a, b) => a.fait_le.localeCompare(b.fait_le));
+}
+
+async function preparerRecusDuJour() {
+  const liste = recusDuJour();
+  const bouton = document.getElementById("recus-du-jour");
+  bouton.className = liste.length > 1 ? "" : "cache";
+  bouton.textContent = `Envoyer les ${liste.length} reçus du jour à l'imprimeur`;
+  const cle = liste.map(r => r.id_local).join();
+  if (cle === cleDuJour) return;
+  cleDuJour = cle;
+  fichierDuJour = null;
+  if (liste.length < 2) return;
+  const fichier = await pdfDesRecus(liste, `recus_IMJ_${jourDuBureau(new Date())}.pdf`);
+  if (cleDuJour === cle) fichierDuJour = fichier;
+}
+
+async function partagerFichier(fichier, idMessage) {
+  const message = document.getElementById(idMessage);
+  message.textContent = "";
+  if (!fichier) { message.textContent = "Le reçu se prépare : touche encore une fois."; return; }
+  if (navigator.canShare && navigator.canShare({ files: [fichier] })) {
+    try { await navigator.share({ files: [fichier] }); return; }
+    catch (erreur) { if (erreur.name === "AbortError") return; }
+  }
+  // Sans partage : le PDF va dans les Telechargements de la tablette.
+  const lien = document.createElement("a");
+  lien.href = URL.createObjectURL(fichier);
+  lien.download = fichier.name;
+  lien.click();
+  setTimeout(() => URL.revokeObjectURL(lien.href), 60000);
+  message.textContent = `Le partage n'a pas marché. Le reçu est dans les Téléchargements (${fichier.name}) : envoie-le depuis WhatsApp, avec « Joindre un document ».`;
+}
+
+function partagerRecu() { return partagerFichier(fichierRecu, "recu-message"); }
+function partagerRecusDuJour() { return partagerFichier(fichierDuJour, "recus-message"); }
+
+function revoirRecu(idLocal) {
+  const r = retraitsLocaux.find(x => x.id_local === idLocal);
+  if (!r || !r.recu) return;
+  fermerRetrait();
+  document.getElementById("ret-confirmation").className = "carte";
+  document.getElementById("ret-confirmation-texte").textContent = `${francs(r.total_paye)} payés à ${r.nom_client}.`;
+  document.getElementById("ret-confirmation-detail").textContent = "Retrait déjà payé : ici, tu renvoies seulement le reçu.";
+  preparerRecu(r);
+  document.getElementById("ret-confirmation").scrollIntoView({ block: "start" });
+}
+
 function fermerConfirmationRetrait() {
+  recuOuvert = null;
   document.getElementById("ret-confirmation").className = "carte cache";
   document.getElementById("ret-recherche").focus();
 }
@@ -843,22 +1168,24 @@ function afficherHistoriqueRetraits() {
   const idsServeur = new Set(serveur.map(r => r.id_local));
   const lignes = [];
   for (const r of serveur) {
-    lignes.push({ quand: Date.parse(r.recu_le), carnet: r.numero_carnet, nom: "", montant: r.total_paye, etat: r.statut_import === "importe" ? "importe" : (r.statut_import === "erreur" ? "erreur" : "envoye"), erreur: r.erreur_import });
+    lignes.push({ id: r.id_local, quand: Date.parse(r.recu_le), carnet: r.numero_carnet, nom: "", montant: r.total_paye, etat: r.statut_import === "importe" ? "importe" : (r.statut_import === "erreur" ? "erreur" : "envoye"), erreur: r.erreur_import });
   }
   for (const r of retraitsLocaux) {
     if (idsServeur.has(r.id_local)) continue;
-    lignes.push({ quand: Date.parse(r.fait_le), carnet: r.numero_carnet, nom: r.nom_client, montant: r.total_paye, etat: r.envoye ? "envoye" : "local" });
+    lignes.push({ id: r.id_local, quand: Date.parse(r.fait_le), carnet: r.numero_carnet, nom: r.nom_client, montant: r.total_paye, etat: r.envoye ? "envoye" : "local" });
   }
+  const avecRecu = new Set(retraitsLocaux.filter(r => r.recu).map(r => r.id_local));
   const nomsDeCarnets = Object.fromEntries(lire("carnets", []).map(c => [c.numero_carnet, c.nom_client]));
   const duJour = lignes.filter(l => jourDuBureau(new Date(l.quand)) === aujourdHui).sort((a, b) => b.quand - a.quand);
   const total = duJour.reduce((s, l) => s + l.montant, 0);
   let html = "";
   if (!duJour.length) html = `<p class="petit">Aucun retrait payé aujourd'hui sur cette tablette.</p>`;
   else {
-    html = "<table>" + duJour.map(l => `<tr><td>${heureLisible(new Date(l.quand))} — carnet ${l.carnet}${(l.nom || nomsDeCarnets[l.carnet]) ? " (" + echapper(l.nom || nomsDeCarnets[l.carnet]) + ")" : ""}<div class="petit" style="margin:0;">${etatDeLaRemise(l)}</div></td><td class="montant">${francs(l.montant)}</td></tr>`).join("") + "</table>";
+    html = "<table>" + duJour.map(l => `<tr><td>${heureLisible(new Date(l.quand))} — carnet ${l.carnet}${(l.nom || nomsDeCarnets[l.carnet]) ? " (" + echapper(l.nom || nomsDeCarnets[l.carnet]) + ")" : ""}<div class="petit" style="margin:0;">${etatDeLaRemise(l)}</div></td><td class="montant">${francs(l.montant)}${avecRecu.has(l.id) ? `<button class="secondaire" style="display:block; width:auto; margin:6px 0 0 auto; padding:8px 14px; font-size:15px;" onclick="revoirRecu('${echapper(l.id)}')">Reçu</button>` : ""}</td></tr>`).join("") + "</table>";
     html += `<div class="total">Total payé aujourd'hui : ${francs(total)}</div>`;
   }
   document.getElementById("ret-historique").innerHTML = html;
+  preparerRecusDuJour();
 }
 
 function afficherListe() {
@@ -1216,7 +1543,7 @@ document.getElementById("pied").textContent = "Core range les remises et les ret
     document.getElementById("reglage-message").textContent = "Cette tablette ne peut pas garder les remises (stockage bloqué). Ouvre la page dans Chrome, pas en navigation privée.";
   }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-  afficherEcran(lire("session", null) ? "remise" : "reglage");
+  afficherEcran(!lire("session", null) ? "reglage" : (lire("verrou", false) ? "verrou" : "remise"));
   synchroniser();
   setInterval(synchroniser, 5 * 60 * 1000);
 })();
