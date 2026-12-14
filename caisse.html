@@ -16,9 +16,9 @@
   header { background: #002A7D; color: white; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
   header h1 { font-size: 20px; font-weight: 600; }
   header .version { font-size: 11px; opacity: 0.7; }
-  main { padding: 16px; max-width: 1100px; margin: 0 auto; }
+  main { padding: 16px; max-width: 1400px; margin: 0 auto; }
   .colonnes { display: grid; grid-template-columns: 1fr; gap: 14px; }
-  @media (min-width: 820px) { .colonnes { grid-template-columns: 380px 1fr; align-items: start; } }
+  @media (min-width: 1040px) { .colonnes { grid-template-columns: 350px 1fr; align-items: start; } }
   .carte { background: white; border-radius: 12px; border: 1px solid #E4E9F0; padding: 18px; margin-bottom: 14px; }
   .carte h2 { font-size: 18px; margin-bottom: 10px; color: #0548B3; }
   .carte p { font-size: 15px; line-height: 1.45; }
@@ -51,9 +51,18 @@
   .etat-envoye { color: #8A6D00; font-weight: 600; }
   .etat-importe { color: #0D581A; font-weight: 600; }
   .etat-erreur { color: #DC2945; font-weight: 700; }
-  .onglets { display: flex; gap: 10px; margin-bottom: 14px; }
-  .onglet { margin-top: 0; background: white; color: #005FDE; border: 2px solid #005FDE; padding: 12px; font-size: 17px; }
-  .onglet.actif { background: #005FDE; color: white; }
+  .avec-menu { display: flex; gap: 16px; align-items: flex-start; }
+  .avec-menu > .page { flex: 1; min-width: 0; }
+  .menu { width: 222px; flex: none; background: #002A7D; border-radius: 12px; padding: 4px 10px 14px; }
+  .menu h3 { font-size: 13px; font-weight: 600; color: #A9C4EF; margin: 14px 6px 2px; }
+  .menu button { display: flex; align-items: center; gap: 10px; text-align: left; background: transparent; padding: 12px 10px; margin-top: 3px; font-size: 16px; font-weight: 500; }
+  .menu button span { width: 22px; text-align: center; flex: none; }
+  .menu button.actif { background: #0346B5; font-weight: 700; }
+  @media (max-width: 640px) {
+    .avec-menu { display: block; }
+    .menu { width: auto; margin-bottom: 14px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 6px; }
+    .menu h3 { grid-column: 1 / -1; }
+  }
   .page-ligne { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid #E4E9F0; }
   .page-ligne input[type=checkbox] { width: 26px; height: 26px; margin: 0; flex: none; }
   .page-ligne .nom { flex: 1; font-size: 16px; }
@@ -104,11 +113,9 @@
 
   <!-- 2. La remise de collecte -->
   <section id="ecran-remise" class="cache">
-    <div class="onglets">
-      <button id="onglet-remise" class="onglet actif" onclick="voirOnglet('remise')">Remises de collecte</button>
-      <button id="onglet-retrait" class="onglet" onclick="voirOnglet('retrait')">Retraits des clients</button>
-      <button id="onglet-paie" class="onglet" onclick="voirOnglet('paie')">Un client paie</button>
-    </div>
+    <div class="avec-menu">
+    <nav class="menu" id="menu"></nav>
+    <div class="page">
     <div id="vue-remise">
     <div class="colonnes">
       <div>
@@ -154,7 +161,7 @@
       <div class="colonnes">
         <div>
           <div class="carte">
-            <h2>Retrait d'un client</h2>
+            <h2 id="ret-page">Retrait d'un client</h2>
             <input type="text" id="ret-recherche" placeholder="Numéro du carnet ou nom du client" autocomplete="off" oninput="chercherCarnet()">
             <div id="ret-resultats"></div>
             <div class="petit" id="ret-info"></div>
@@ -200,7 +207,7 @@
       <div class="colonnes">
         <div>
           <div class="carte">
-            <h2>Un client paie au bureau</h2>
+            <h2 id="paie-page"></h2>
             <input type="text" id="paie-recherche" placeholder="Numéro du carnet ou nom du client" autocomplete="off" oninput="chercherPayeur()">
             <div id="paie-resultats"></div>
             <div class="petit" id="paie-info"></div>
@@ -230,13 +237,50 @@
         </div>
       </div>
     </div>
+
+    <!-- 5. Credits a remettre et depenses du bureau -->
+    <div id="vue-sortie" class="cache">
+      <div class="colonnes">
+        <div>
+          <div class="carte">
+            <h2 id="sortie-page"></h2>
+            <div id="sortie-credits"></div>
+            <button id="sortie-depense" class="cache" onclick="ouvrirDepense()" style="margin-top:4px;">Enregistrer une dépense</button>
+            <div class="petit" id="sortie-info"></div>
+          </div>
+          <div class="carte">
+            <h2 id="sortie-jour"></h2>
+            <div id="sortie-historique"></div>
+          </div>
+        </div>
+        <div>
+          <div class="carte cache" id="sortie-carte">
+            <h2 id="sortie-titre"></h2>
+            <div id="sortie-formulaire"></div>
+            <div class="erreur" id="sortie-message"></div>
+            <button id="sortie-valider" class="cache" onclick="validerSortie()"></button>
+            <button class="secondaire" onclick="fermerSortie()">Annuler</button>
+          </div>
+          <div class="carte cache" id="sortie-confirmation" style="text-align:center;">
+            <div style="font-size:70px; color:#0D581A; line-height:1;">✓</div>
+            <p id="sortie-confirmation-texte" style="font-size:18px; margin-top:10px;"></p>
+            <p id="sortie-confirmation-consigne" style="margin-top:8px; font-weight:600;"></p>
+            <div class="petit" id="sortie-confirmation-detail"></div>
+            <button onclick="document.getElementById('sortie-confirmation').className = 'carte cache'">OK</button>
+          </div>
+        </div>
+      </div>
+    </div>
     <div id="pied"></div>
+    </div>
+    </div>
     <button class="secondaire" onclick="changerLeMotDePasse()" style="max-width:320px; margin:0 auto; display:block; font-size:14px; padding:10px;">Régler de nouveau cette tablette</button>
   </section>
 </main>
 
 <script>
-// IMJ Caisse -- la tablette de la caissiere (remise de collecte, retraits des clients, clients qui paient au bureau).
+// IMJ Caisse -- la tablette de la caissiere (remise de collecte, retraits des clients, clients qui paient au bureau,
+// credits a remettre et depenses).
 //
 // La caissiere choisit l'agent qui rapporte l'argent, compte, tape la somme. La remise est gardee
 // dans la tablette puis envoyee au serveur, qui note lui-meme l'heure de reception ; l'ordinateur
@@ -247,7 +291,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.14-4";
+const VERSION_CAISSE = "2026.12.14-5";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -271,12 +315,13 @@ function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringif
 let db;
 function ouvrirBase() {
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open("imj_caisse", 3);
+    const requete = indexedDB.open("imj_caisse", 4);
     requete.onupgradeneeded = (e) => {
       const base = e.target.result;
       if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("retraits")) base.createObjectStore("retraits", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("paiements")) base.createObjectStore("paiements", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("sorties")) base.createObjectStore("sorties", { keyPath: "id_local" });
     };
     requete.onsuccess = (e) => { db = e.target.result; resolve(); };
     requete.onerror = () => reject(requete.error);
@@ -328,22 +373,39 @@ function listerRetraits() {
     requete.onerror = () => resolve([]);
   });
 }
-function ecrirePaiement(action) {
+function ecrireDans(magasin, action) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("paiements", "readwrite");
-    action(tx.objectStore("paiements"));
+    const tx = db.transaction(magasin, "readwrite");
+    action(tx.objectStore(magasin));
     tx.oncomplete = resolve;
     tx.onerror = () => reject(tx.error);
   });
 }
-function stockerPaiement(paiement) { return ecrirePaiement(magasin => magasin.put(paiement)); }
-function supprimerPaiement(idLocal) { return ecrirePaiement(magasin => magasin.delete(idLocal)); }
-function listerPaiements() {       // dans l'ordre ou ils ont ete faits : un nouveau carnet avant sa 1re mise
+function stockerPaiement(paiement) { return ecrireDans("paiements", m => m.put(paiement)); }
+function supprimerPaiement(idLocal) { return ecrireDans("paiements", m => m.delete(idLocal)); }
+function stockerSortie(sortie) { return ecrireDans("sorties", m => m.put(sortie)); }
+function supprimerSortie(idLocal) { return ecrireDans("sorties", m => m.delete(idLocal)); }
+function listerPaiements() { return listerDansLOrdre("paiements"); }     // un nouveau carnet avant sa 1re mise
+function listerSorties() { return listerDansLOrdre("sorties"); }
+function listerDansLOrdre(magasin) {
   return new Promise((resolve) => {
-    const requete = db.transaction("paiements", "readonly").objectStore("paiements").getAll();
+    const requete = db.transaction(magasin, "readonly").objectStore(magasin).getAll();
     requete.onsuccess = () => resolve((requete.result || []).sort((a, b) => a.fait_le.localeCompare(b.fait_le)));
     requete.onerror = () => resolve([]);
   });
+}
+
+// Le serveur rend les lignes des 3 derniers jours et toutes celles que Core n'a pas encore rangees.
+const JOURS_RELUS = 3;
+function recentes() {
+  const depuis = new Date(Date.now() - JOURS_RELUS * 86400000).toISOString();
+  return `or=${encodeURIComponent(`(recu_le.gte."${depuis}",statut_import.eq.en_attente)`)}`;
+}
+// Une ligne envoyee depuis plus longtemps et que le serveur ne rend plus est rangee depuis des jours : sans
+// ce tri, elle reviendrait comme « deja recue, pas encore rangee » et fausserait ce que l'agent ou le client doit.
+function utiles(lignes) {
+  const limite = Date.now() - JOURS_RELUS * 86400000 + 3600000;
+  return lignes.filter(l => !l.envoye || Date.parse(l.fait_le) > limite);
 }
 
 function echapper(valeur) {
@@ -439,7 +501,7 @@ async function sortir() {
   document.getElementById("ret-resultats").innerHTML = "";
   ecrire("verrou", true);
   afficherEcran("verrou");
-  const enAttente = (await listerRemises()).concat(await listerRetraits()).filter(r => !r.envoye).length + (await listerPaiements()).filter(p => !p.envoye).length;
+  const enAttente = (await listerRemises()).concat(await listerRetraits()).filter(r => !r.envoye).length + (await listerPaiements()).concat(await listerSorties()).filter(p => !p.envoye).length;
   document.getElementById("verrou-attente").textContent = enAttente
     ? `${enAttente} opération(s) pas encore envoyée(s) : laisse la tablette allumée et connectée à Internet.`
     : "Tout est envoyé : tu peux éteindre la tablette.";
@@ -530,9 +592,8 @@ async function telechargerAgents() {
 // Les remises deja envoyees : leur etat dans Core (en attente, rangee, a regarder).
 async function telechargerEtatsDesRemises() {
   if (!(await sessionValide())) return;
-  const depuis = new Date(Date.now() - 3 * 86400000).toISOString();
   try {
-    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_remises_mobile?select=id_local,code_agent,montant,recu_le,statut_import,date_import,erreur_import&recu_le=gte.${encodeURIComponent(depuis)}&order=recu_le.desc`, { headers: enTetes() }, 10000);
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_remises_mobile?select=id_local,code_agent,montant,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 10000);
     enLigne = true;
     if (!reponse.ok) return;
     const lignes = await reponse.json();
@@ -593,25 +654,78 @@ function lireMontant() {
 }
 
 async function rafraichirTout() {
-  remisesLocales = await listerRemises();
-  retraitsLocaux = await listerRetraits();
-  paiementsLocaux = await listerPaiements();
+  remisesLocales = utiles(await listerRemises());
+  retraitsLocaux = utiles(await listerRetraits());
+  paiementsLocaux = utiles(await listerPaiements());
+  sortiesLocales = utiles(await listerSorties());
   afficherListe();
   afficherHistorique();
   if (agentChoisi) afficherDetail();
   rafraichirRetraits();
   rafraichirPaiements();
+  rafraichirSorties();
 }
 
-function voirOnglet(nom) {
-  document.getElementById("vue-remise").className = nom === "remise" ? "" : "cache";
-  document.getElementById("vue-retrait").className = nom === "retrait" ? "" : "cache";
-  document.getElementById("vue-paie").className = nom === "paie" ? "" : "cache";
-  document.getElementById("onglet-paie").className = "onglet" + (nom === "paie" ? " actif" : "");
-  document.getElementById("onglet-remise").className = "onglet" + (nom === "remise" ? " actif" : "");
-  document.getElementById("onglet-retrait").className = "onglet" + (nom === "retrait" ? " actif" : "");
-  if (nom === "retrait") { rafraichirRetraits(); document.getElementById("ret-recherche").focus(); }
-  if (nom === "paie") { rafraichirPaiements(); document.getElementById("paie-recherche").focus(); }
+// Le menu de la caissiere, range comme dans Core (GROUPES_MENU et LIBELLES_PAGES de app_gui.py).
+// Si le menu change dans Core, il change aussi ici. "vue" : l'ecran montre ; "nature" : ce que le client paie.
+const MENU = [
+  ["Quotidien", [
+    { cle: "fiches", nom: "Saisir une fiche", image: "📝", vue: "paie", nature: "mise", titre: "Saisir une fiche — le client paie ses mises" },
+    { cle: "retraits", nom: "Retraits", image: "💵", vue: "retrait", titre: "Retraits — carnet ordinaire" },
+  ]],
+  ["Clients & Carnets", [
+    { cle: "carnets", nom: "Carnets", image: "📘", vue: "paie", nature: "carnet", titre: "Carnets — nouveau carnet, pages finies" },
+    { cle: "carnets_bloques", nom: "Carnets Bloqués", image: "🔒", vue: "retrait", bloque: true, titre: "Carnets Bloqués — payer à l'échéance" },
+  ]],
+  ["Comptes & Crédits", [
+    { cle: "credits", nom: "Crédits", image: "💰", vue: "paie", nature: "credit", titre: "Crédits — le client rembourse" },
+    { cle: "remises_credit", nom: "Crédits à remettre", image: "🤝", vue: "sortie", titre: "Crédits à remettre" },
+    { cle: "penalites", nom: "Pénalités", image: "⚠️", vue: "paie", nature: "penalite", titre: "Pénalités — le client paie" },
+    { cle: "especes_agents", nom: "Espèces Agents", image: "💰", vue: "remise" },
+  ]],
+  ["Administration", [
+    { cle: "caisse_manuelle", nom: "Fonds & Dépenses", image: "🏦", vue: "sortie", depense: true, titre: "Fonds & Dépenses" },
+  ]],
+];
+const PAGES = MENU.flatMap(groupe => groupe[1]);
+let pageOuverte = PAGES.find(p => p.cle === "especes_agents");
+
+// Tablette tenue debout : la fiche s'ouvre sous la liste, on y descend.
+function montrerFiche(id) {
+  const carte = document.getElementById(id);
+  if (carte.getBoundingClientRect().top > window.innerHeight * 0.5) carte.scrollIntoView({ block: "start" });
+}
+
+function dessinerMenu() {
+  document.getElementById("menu").innerHTML = MENU.map(([titre, pages]) => `<h3>${echapper(titre)}</h3>` + pages.map(p =>
+    `<button class="${p === pageOuverte ? "actif" : ""}" onclick="ouvrirPage('${p.cle}')"><span>${p.image}</span>${echapper(p.nom)}</button>`).join("")).join("");
+}
+
+function ouvrirPage(cle) {
+  pageOuverte = PAGES.find(p => p.cle === cle);
+  dessinerMenu();
+  for (const vue of ["remise", "retrait", "paie", "sortie"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  if (pageOuverte.vue === "retrait") {
+    document.getElementById("ret-page").textContent = pageOuverte.titre;
+    document.getElementById("ret-recherche").value = "";
+    document.getElementById("ret-confirmation").className = "carte cache";
+    fermerRetrait();
+    chercherCarnet();
+    rafraichirRetraits();
+  } else if (pageOuverte.vue === "paie") {
+    document.getElementById("paie-page").textContent = pageOuverte.titre;
+    document.getElementById("paie-recherche").value = "";
+    document.getElementById("paie-confirmation").className = "carte cache";
+    fermerPayeur();
+    chercherPayeur();
+    rafraichirPaiements();
+  } else if (pageOuverte.vue === "sortie") {
+    document.getElementById("sortie-page").textContent = pageOuverte.titre;
+    document.getElementById("sortie-jour").textContent = pageOuverte.depense ? "Dépenses d'aujourd'hui" : "Crédits d'aujourd'hui";
+    document.getElementById("sortie-confirmation").className = "carte cache";
+    fermerSortie();
+  }
+  window.scrollTo(0, 0);
 }
 
 // ======================= LES RETRAITS DES CLIENTS ==========================================
@@ -789,9 +903,13 @@ function pagesDejaRetirees(carnet) {
   return deja;
 }
 
+// Les carnets bloques ont leur propre serie de numeros (SERIES_NUMEROTATION dans Core).
+function estBloque(numero) { return numero >= 26000 && numero < 46000; }
+
 function chercherCarnet() {
   const q = document.getElementById("ret-recherche").value.trim();
-  const carnets = lire("carnets", []);
+  const tous = lire("carnets", []), bloques = !!pageOuverte.bloque;
+  const carnets = tous.filter(c => estBloque(c.numero_carnet) === bloques);
   const zone = document.getElementById("ret-resultats");
   const info = document.getElementById("ret-info");
   info.textContent = "";
@@ -801,7 +919,8 @@ function chercherCarnet() {
   else trouves = carnets.filter(c => sansAccent(c.nom_client).includes(sansAccent(q))).slice(0, 8);
   if (!trouves.length) {
     zone.innerHTML = "";
-    info.textContent = carnets.length
+    const ailleurs = /^\d+$/.test(q) && tous.some(c => String(c.numero_carnet) === q);
+    info.textContent = ailleurs ? (bloques ? "C'est un carnet ordinaire : va dans « Retraits »." : "C'est un carnet bloqué : va dans « Carnets Bloqués ».") : carnets.length
       ? "Aucun carnet actif ne correspond. Vérifie le numéro."
       : "La liste des carnets n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL des retraits doit avoir été lancé).";
     return;
@@ -821,6 +940,7 @@ function choisirCarnet(numero) {
   document.getElementById("ret-explication").value = "";
   document.getElementById("ret-confirmation").className = "carte cache";
   afficherCarnet();
+  montrerFiche("ret-carte");
 }
 
 function fermerRetrait() {
@@ -973,7 +1093,7 @@ async function payerRetrait(carnet, explication) {
       },
     };
     await stockerRetrait(retrait);          // garde dans la tablette AVANT tout envoi
-    retraitsLocaux = await listerRetraits();
+    retraitsLocaux = utiles(await listerRetraits());
     document.getElementById("ret-carte").className = "carte cache";
     document.getElementById("ret-confirmation").className = "carte";
     document.getElementById("ret-confirmation-texte").textContent = `${francs(retrait.total_paye)} payés à ${carnet.nom_client}.`;
@@ -1093,11 +1213,14 @@ function chercherPayeur() {
   if (le) info.textContent = `Liste reçue à ${heureLisible(new Date(le))} (jour ${FORMAT_JOUR_COURT.format(new Date(le))}).`;
 }
 
-function choisirPayeur(numero) {
+let toutCeQuIlPaie = false;       // « Ce client paie autre chose » : tous les paiements possibles
+function choisirPayeur(numero, tout = false) {
   payeurChoisi = numero;
   naturePaiement = null;
+  toutCeQuIlPaie = tout;
   document.getElementById("paie-confirmation").className = "carte cache";
   afficherPayeur();
+  montrerFiche("paie-carte");
 }
 
 function fermerPayeur() {
@@ -1114,12 +1237,25 @@ function afficherPayeur() {
   document.getElementById("paie-titre").textContent = `${carnet.nom_client} — carnet ${carnet.numero_carnet}${carnet.code_agent ? " (" + carnet.code_agent + ")" : ""}`;
   const bouton = (nature, nom, detail, droite) => `<button class="bouton-agent${naturePaiement === nature ? " choisi" : ""}" onclick="choisirNature('${nature}')">
     <span>${nom}<span class="code">${detail}</span></span>${droite ? `<span class="du">${droite}</span>` : ""}</button>`;
+  const penalites = infos.penalites.length > 0;
+  const possible = { mise: !m.refus, credit: !!infos.credit, penalite: penalites, carnet: !infos.carnet.refus };
   let html = "";
-  if (m.refus) html += `<p class="petit">Mises : ${echapper(m.refus)}</p>`;
-  else html += bouton("mise", "Ses mises", m.cycle_id || m.page_neuve ? `Page en cours : ${m.cases} case(s) faites sur ${CASES_PAR_PAGE}` : "La mise ouvre une nouvelle page", m.mise ? francs(m.mise) : "");
-  if (infos.credit) html += bouton("credit", `Son crédit ${echapper(nomDuCredit(infos.credit.type))}`, `${infos.credit.en_retard ? "EN RETARD, " : ""}échéance le ${dateLisible(infos.credit.echeance)}`, francs(infos.credit.reste));
-  for (const p of infos.penalites) html += bouton(`penalite:${Number(p.id)}`, `Pénalité ${echapper(nomDuCredit(p.type))}`, `du ${dateLisible(p.date)}`, francs(p.montant));
-  if (!infos.carnet.refus) html += bouton("carnet", "Un nouveau carnet", infos.carnet.pages_libres ? `Seulement si le carnet papier est fini (Core compte encore ${infos.carnet.pages_libres} page(s) libre(s))` : "Toutes les pages sont finies, le client garde son numéro", "");
+  if (!toutCeQuIlPaie && !possible[pageOuverte.nature]) {
+    const raison = { mise: m.refus, credit: "Ce client n'a pas de crédit à rembourser sur ce carnet.", penalite: "Ce client n'a pas de pénalité à payer.", carnet: infos.carnet.refus }[pageOuverte.nature];
+    html += `<p class="erreur" style="margin:0 0 6px;">${echapper(raison)}</p>`;
+  }
+  const montrer = nature => possible[nature] && (toutCeQuIlPaie || nature === pageOuverte.nature);
+  if (!toutCeQuIlPaie && naturePaiement === null && possible[pageOuverte.nature] && (pageOuverte.nature !== "penalite" || infos.penalites.length === 1)) {
+    naturePaiement = pageOuverte.nature === "penalite" ? `penalite:${Number(infos.penalites[0].id)}` : pageOuverte.nature;
+  }
+  if (toutCeQuIlPaie && m.refus) html += `<p class="petit">Mises : ${echapper(m.refus)}</p>`;
+  if (montrer("mise")) html += bouton("mise", "Ses mises", m.cycle_id || m.page_neuve ? `Page en cours : ${m.cases} case(s) faites sur ${CASES_PAR_PAGE}` : "La mise ouvre une nouvelle page", m.mise ? francs(m.mise) : "");
+  if (montrer("credit")) html += bouton("credit", `Son crédit ${echapper(nomDuCredit(infos.credit.type))}`, `${infos.credit.en_retard ? "EN RETARD, " : ""}échéance le ${dateLisible(infos.credit.echeance)}`, francs(infos.credit.reste));
+  if (montrer("penalite")) for (const p of infos.penalites) html += bouton(`penalite:${Number(p.id)}`, `Pénalité ${echapper(nomDuCredit(p.type))}`, `du ${dateLisible(p.date)}`, francs(p.montant));
+  if (montrer("carnet")) html += bouton("carnet", "Un nouveau carnet", infos.carnet.pages_libres ? `Seulement si le carnet papier est fini (Core compte encore ${infos.carnet.pages_libres} page(s) libre(s))` : "Toutes les pages sont finies, le client garde son numéro", "");
+  if (!toutCeQuIlPaie && Object.entries(possible).some(([nature, oui]) => oui && nature !== pageOuverte.nature)) {
+    html += `<button class="secondaire" style="font-size:15px; padding:10px;" onclick="choisirPayeur(${carnet.numero_carnet}, true)">Voir tout ce que ce client peut payer</button>`;
+  }
   document.getElementById("paie-choix").innerHTML = html;
   afficherFormulaire(infos);
 }
@@ -1236,7 +1372,7 @@ async function encaisser(carnet, p) {
       montant: p.montant, detail: p.detail, fait_le: new Date().toISOString(), envoye: false,
     };
     await stockerPaiement(paiement);          // garde dans la tablette AVANT tout envoi
-    paiementsLocaux = await listerPaiements();
+    paiementsLocaux = utiles(await listerPaiements());
     dernierPayeur = carnet.numero_carnet;
     fermerPayeur();
     document.getElementById("paie-confirmation").className = "carte";
@@ -1259,7 +1395,7 @@ async function encaisser(carnet, p) {
   }
 }
 
-function encoreCeClient() { if (dernierPayeur !== null) choisirPayeur(dernierPayeur); }
+function encoreCeClient() { if (dernierPayeur !== null) choisirPayeur(dernierPayeur, true); }
 function fermerConfirmationPaiement() {
   document.getElementById("paie-confirmation").className = "carte cache";
   document.getElementById("paie-recherche").focus();
@@ -1325,10 +1461,9 @@ async function envoyerLesPaiements() {
 
 async function telechargerPaiements() {
   if (!(await sessionValide())) return;
-  const depuis = new Date(Date.now() - 3 * 86400000).toISOString();
   const demandes = [
     ["a_payer", "caisse_a_payer_mobile?select=*&order=numero_carnet.asc"],
-    ["paiements_serveur", `caisse_paiements_mobile?select=id_local,numero_carnet,nature,montant,detail,fait_le,recu_le,statut_import,date_import,erreur_import&recu_le=gte.${encodeURIComponent(depuis)}&order=recu_le.desc`],
+    ["paiements_serveur", `caisse_paiements_mobile?select=id_local,numero_carnet,nature,montant,detail,fait_le,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`],
   ];
   try {
     for (const [cle, adresse] of demandes) {
@@ -1349,6 +1484,257 @@ async function viderLesVieuxPaiements() {
   const limite = Date.now() - JOURS_GARDES * 86400000;
   for (const paiement of await listerPaiements()) {
     if (paiement.envoye && Date.parse(paiement.fait_le) < limite) await supprimerPaiement(paiement.id_local);
+  }
+}
+
+// ======================= CREDITS A REMETTRE ET DEPENSES ======================================
+// Core envoie les credits approuves pas encore remis, les categories de depense et le solde de sa
+// caisse (sorties_tablette.py). Il refuse une depense, ou l'argent d'un credit a un agent, quand sa
+// caisse n'a pas assez : la tablette le dit AVANT que les billets sortent du tiroir.
+// Restent dans Core : approuver un credit, imprimer le contrat, les salaires.
+let sortiesLocales = [];
+let sortieChoisie = null;       // "depense" ou l'id du credit ouvert
+let modeCredit = null;          // "credit_agent", "credit_client" ou "credit_rendu"
+let sortieEnCours = false;
+
+function listeSorties() { return lire("sorties_liste", null); }
+function creditChoisi() { const l = listeSorties(); return (l && l.infos.credits.find(c => c.id === sortieChoisie)) || null; }
+
+// Les lignes d'une table que la liste de Core ne contient pas encore (locales comprises).
+function pasDansLaListe(cleServeur, locales, listeLe) {
+  const serveur = lire(cleServeur, []);
+  const ids = new Set(serveur.map(x => x.id_local));
+  return serveur.filter(x => !(x.statut_import === "importe" && x.date_import && Date.parse(x.date_import) <= listeLe))
+    .concat(locales.filter(x => !ids.has(x.id_local)));
+}
+
+// La caisse de Core, plus ce que la tablette a deja fait et que Core n'a pas encore range. Une ligne
+// « a regarder » n'est pas dans la caisse de Core : elle ne compte pas ici.
+function caisseSelonCore() {
+  const liste = listeSorties();
+  if (!liste) return 0;
+  const le = Date.parse(liste.updated_at) || 0;
+  const somme = (cle, locales, valeur) => pasDansLaListe(cle, locales, le).filter(x => x.statut_import !== "erreur").reduce((s, x) => s + valeur(x), 0);
+  return liste.infos.solde + somme("etats_serveur", remisesLocales, r => r.montant) + somme("paiements_serveur", paiementsLocaux, p => p.montant)
+    - somme("retraits_serveur", retraitsLocaux, r => r.total_paye) + somme("sorties_serveur", sortiesLocales, argentDeLaSortie);
+}
+
+// Ce que l'operation change dans le tiroir : en plus ou en moins.
+function argentDeLaSortie(s) {
+  const d = s.detail || {};
+  if (s.nature === "credit_rendu") return s.montant;
+  return -s.montant + (s.nature === "credit_client" ? d.interet_frais || 0 : 0);
+}
+
+// Les credits deja touches ici : on attend que Core ait range avant d'y retoucher.
+function creditsEnAttente() {
+  const liste = listeSorties();
+  return new Set(pasDansLaListe("sorties_serveur", sortiesLocales, liste ? Date.parse(liste.updated_at) || 0 : 0).filter(s => s.nature !== "depense").map(s => (s.detail || {}).credit_id));
+}
+
+function nomAgent(code) {
+  const agent = lire("agents", []).find(a => a.code_agent === code);
+  return agent ? `${agent.nom} (${code})` : String(code || "");
+}
+
+function rafraichirSorties() {
+  const liste = listeSorties(), zone = document.getElementById("sortie-credits");
+  if (!liste) zone.innerHTML = `<p class="petit">La liste n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL des crédits et dépenses doit avoir été lancé).</p>`;
+  else if (pageOuverte.depense) zone.innerHTML = "";
+  else if (!liste.infos.credits.length) zone.innerHTML = `<p class="petit">Aucun crédit approuvé à remettre pour le moment.</p>`;
+  else {
+    const attente = creditsEnAttente();
+    zone.innerHTML = liste.infos.credits.map(c => {
+      const ou = attente.has(c.id) ? "fait ici, Core pas encore passé" : (c.chez ? `argent chez ${echapper(nomAgent(c.chez))}` : "argent à la caisse");
+      return `<button class="bouton-agent${sortieChoisie === c.id ? " choisi" : ""}" ${attente.has(c.id) ? "disabled style=\"background:#F2F2F1; color:#5C6370;\"" : ""} onclick="ouvrirCredit(${Number(c.id)})">
+        <span>${echapper(c.nom_client)}<span class="code">Carnet ${c.numero_carnet} · ${echapper(nomDuCredit(c.type))} · ${ou}</span></span><span class="du">${francs(c.montant)}</span></button>`;
+    }).join("");
+  }
+  document.getElementById("sortie-depense").className = liste && pageOuverte.depense ? "" : "cache";
+  document.getElementById("sortie-info").textContent = liste ? `Liste envoyée par Core à ${heureLisible(new Date(liste.updated_at))} (jour ${FORMAT_JOUR_COURT.format(new Date(liste.updated_at))}).` : "";
+  afficherHistoriqueSorties();
+}
+
+function ouvrirCredit(id) {
+  sortieChoisie = id;
+  const c = creditChoisi();
+  modeCredit = c && c.chez ? "credit_rendu" : null;
+  afficherSortie();
+}
+function ouvrirDepense() { sortieChoisie = "depense"; afficherSortie(); }
+function choisirModeCredit(mode) { modeCredit = mode; afficherSortie(); }
+function fermerSortie() {
+  sortieChoisie = null;
+  modeCredit = null;
+  document.getElementById("sortie-carte").className = "carte cache";
+  rafraichirSorties();
+}
+
+function caseACocher(id, texte) {
+  return `<div class="page-ligne"><input type="checkbox" id="${id}" onchange="majSortie()"><label class="nom" for="${id}">${texte}</label></div>`;
+}
+const STYLE_LISTE = "width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:10px;";
+
+function afficherSortie() {
+  document.getElementById("sortie-confirmation").className = "carte cache";
+  document.getElementById("sortie-carte").className = "carte";
+  const titre = document.getElementById("sortie-titre"), zone = document.getElementById("sortie-formulaire");
+  let html = "";
+  if (sortieChoisie === "depense") {
+    titre.textContent = "Payer une dépense du bureau";
+    html = `<label class="petit" for="sortie-categorie">Pour quoi ?</label><select id="sortie-categorie" onchange="majSortie()" style="${STYLE_LISTE}"><option value="">Choisis…</option>${listeSorties().infos.categories.map(c => `<option>${echapper(c)}</option>`).join("")}</select>
+      <label class="petit" for="sortie-montant" style="display:block; margin-top:14px;">Montant (en francs)</label><input type="text" id="sortie-montant" inputmode="numeric" autocomplete="off" oninput="majSortie()">
+      <label class="petit" for="sortie-description" style="display:block; margin-top:14px;">Quoi, et pour qui</label><textarea id="sortie-description" rows="2" maxlength="280" placeholder="Ex : taxi d'Amele pour aller à la banque" oninput="majSortie()"></textarea>`
+      + caseACocher("sortie-accord", "La directrice est d'accord");
+  } else {
+    const c = creditChoisi();
+    if (!c) { fermerSortie(); return; }
+    titre.textContent = `${c.nom_client} — carnet ${c.numero_carnet} — crédit ${nomDuCredit(c.type)}`;
+    if (c.chez) {
+      html = `<p>L'argent (${francs(c.montant)}) est chez <strong>${echapper(nomAgent(c.chez))}</strong> depuis le ${dateLisible(c.chez_depuis)}. C'est l'agent qui confirme la remise au client, sur son téléphone.</p>`
+        + caseACocher("sortie-accord", `Le client n'a pas pris son crédit : l'agent me rapporte les ${francs(c.montant)}`);
+    } else {
+      const bouton = (mode, nom, detail) => `<button class="bouton-agent${modeCredit === mode ? " choisi" : ""}" onclick="choisirModeCredit('${mode}')"><span>${nom}<span class="code">${detail}</span></span></button>`;
+      html = `<p class="gros" style="font-size:26px;">${francs(c.montant)}</p>` + bouton("credit_agent", "Un agent porte l'argent", "Il fera signer le contrat au client") + bouton("credit_client", "Le client est au bureau", "Il signe le contrat ici");
+      if (modeCredit === "credit_agent") {
+        html += `<label class="petit" for="sortie-agent" style="display:block; margin-top:14px;">À quel agent ?</label><select id="sortie-agent" onchange="majSortie()" style="${STYLE_LISTE}">${lire("agents", []).map(a => `<option value="${echapper(a.code_agent)}" ${a.code_agent === c.code_agent ? "selected" : ""}>${echapper(nomAgent(a.code_agent))}</option>`).join("")}</select>`
+          + caseACocher("sortie-accord", "Le contrat est imprimé et donné à l'agent");
+      } else if (modeCredit === "credit_client") {
+        if (c.interet_frais) html += `<p style="margin-top:14px;">D'abord, le client te donne l'intérêt et les frais : <strong>${francs(c.interet_frais)}</strong></p>` + caseACocher("sortie-interet", `J'ai reçu ${francs(c.interet_frais)}`);
+        html += caseACocher("sortie-accord", "Le client a signé les deux copies du contrat");
+      }
+    }
+  }
+  zone.innerHTML = html;
+  majSortie();
+  rafraichirSorties();
+  montrerFiche("sortie-carte");
+}
+
+// L'operation prete a enregistrer : { nature, montant, detail, phrase, consigne } ou { erreur } ou { attend }.
+function lireSortie() {
+  const coche = id => { const c = document.getElementById(id); return !!(c && c.checked); };
+  const pasAssez = "Selon Core, il n'y a pas assez d'argent dans la caisse. Ne donne pas l'argent : appelle la directrice.";
+  if (sortieChoisie === "depense") {
+    const champ = document.getElementById("sortie-montant"), montant = nombreTape("sortie-montant");
+    champ.value = montant ? montant.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") : "";
+    const categorie = document.getElementById("sortie-categorie").value;
+    const description = document.getElementById("sortie-description").value.replace(/\s+/g, " ").trim();
+    if (montant > caisseSelonCore()) return { erreur: pasAssez };
+    if (!categorie || !montant || description.length < 5 || !coche("sortie-accord")) return { attend: true };
+    return { nature: "depense", montant, detail: { categorie, description, accord: true }, phrase: `dépense : ${description}`, consigne: "Agrafe la facture ou le ticket au bon de sortie de caisse.", bouton: `Payer ${francs(montant)}` };
+  }
+  const c = creditChoisi();
+  if (!c || !modeCredit) return { attend: true };
+  if (creditsEnAttente().has(c.id)) return { erreur: "Déjà fait ici : attends que Core soit passé." };
+  if (modeCredit === "credit_rendu") return coche("sortie-accord") ? { nature: "credit_rendu", montant: c.montant, detail: { credit_id: c.id }, phrase: `crédit de ${c.nom_client} rapporté par ${nomAgent(c.chez)}`, consigne: "Remets l'argent dans le tiroir. Le client ne paie aucune pénalité.", bouton: `J'ai repris ${francs(c.montant)}` } : { attend: true };
+  if (modeCredit === "credit_agent") {
+    if (c.montant > caisseSelonCore()) return { erreur: pasAssez };
+    const code = document.getElementById("sortie-agent").value;
+    if (!code || !coche("sortie-accord")) return { attend: true };
+    return { nature: "credit_agent", montant: c.montant, detail: { credit_id: c.id, code_agent: code }, phrase: `crédit de ${c.nom_client} donné à ${nomAgent(code)}`, consigne: "Le crédit apparaîtra sur le téléphone de l'agent après le passage de Core. Il ne confirme qu'après la signature du client.", bouton: `Donner ${francs(c.montant)} à l'agent` };
+  }
+  if (!coche("sortie-accord") || (c.interet_frais && !coche("sortie-interet"))) return { attend: true };
+  return { nature: "credit_client", montant: c.montant, detail: { credit_id: c.id, interet_frais: c.interet_frais }, phrase: `crédit remis à ${c.nom_client}`, consigne: "Le client reçoit le montant entier. Fais-lui signer le reçu quand Core l'a préparé.", bouton: `Donner ${francs(c.montant)} au client` };
+}
+
+function majSortie() {
+  const s = lireSortie(), bouton = document.getElementById("sortie-valider");
+  document.getElementById("sortie-message").textContent = s.erreur || "";
+  bouton.className = s.nature ? "" : "cache";
+  if (s.nature) bouton.textContent = s.bouton;
+}
+
+async function validerSortie() {
+  const s = lireSortie();
+  if (!s.nature || sortieEnCours) return;
+  if (s.montant > MONTANT_MAXIMUM) { document.getElementById("sortie-message").textContent = "Ce montant est trop grand : vérifie les zéros."; return; }
+  if (!confirm(`${s.bouton} ?\n\n${s.phrase}\n\n${s.nature === "credit_rendu" ? "L'argent rentre en caisse." : "L'argent sort de la caisse."}`)) return;
+  sortieEnCours = true;
+  document.getElementById("sortie-valider").disabled = true;
+  try {
+    const sortie = { id_local: genererUUID(), nature: s.nature, montant: s.montant, detail: s.detail, phrase: s.phrase, fait_le: new Date().toISOString(), envoye: false };
+    await stockerSortie(sortie);              // garde dans la tablette AVANT tout envoi
+    sortiesLocales = utiles(await listerSorties());
+    fermerSortie();
+    document.getElementById("sortie-confirmation").className = "carte";
+    document.getElementById("sortie-confirmation-texte").textContent = `${francs(s.montant)} — ${s.phrase}.`;
+    document.getElementById("sortie-confirmation-consigne").textContent = s.consigne;
+    const detail = document.getElementById("sortie-confirmation-detail");
+    detail.textContent = "Enregistré sur la tablette, envoi à Core en cours…";
+    await synchroniser();
+    const apres = (await listerSorties()).find(x => x.id_local === sortie.id_local);
+    detail.textContent = apres && apres.envoye ? "Envoyé. Core le range dès que l'ordinateur du bureau est allumé et connecté." : "Pas encore envoyé : c'est gardé ici et cela partira tout seul.";
+  } finally {
+    sortieEnCours = false;
+    document.getElementById("sortie-valider").disabled = false;
+  }
+}
+
+function phraseDeLaSortie(s) {
+  if (s.phrase) return s.phrase;
+  const d = s.detail || {};
+  if (s.nature === "depense") return `dépense : ${d.description || ""}`;
+  return { credit_agent: `crédit donné à ${nomAgent(d.code_agent)}`, credit_client: "crédit remis au client", credit_rendu: "crédit rapporté par l'agent" }[s.nature] || "";
+}
+
+function afficherHistoriqueSorties() {
+  const aujourdHui = jourDuBureau(new Date()), serveur = lire("sorties_serveur", []);
+  const ids = new Set(serveur.map(s => s.id_local)), phrases = Object.fromEntries(sortiesLocales.map(s => [s.id_local, s.phrase]));
+  const lignes = serveur.map(s => ({ ...s, phrase: phrases[s.id_local], quand: Date.parse(s.recu_le), etat: s.statut_import === "importe" ? "importe" : (s.statut_import === "erreur" ? "erreur" : "envoye"), erreur: s.erreur_import }))
+    .concat(sortiesLocales.filter(s => !ids.has(s.id_local)).map(s => ({ ...s, quand: Date.parse(s.fait_le), etat: s.envoye ? "envoye" : "local" })))
+    .filter(l => jourDuBureau(new Date(l.quand)) === aujourdHui && (l.nature === "depense") === !!pageOuverte.depense).sort((a, b) => b.quand - a.quand);
+  document.getElementById("sortie-historique").innerHTML = lignes.length
+    ? "<table>" + lignes.map(l => `<tr><td>${heureLisible(new Date(l.quand))} — ${echapper(phraseDeLaSortie(l))}<div class="petit" style="margin:0;">${etatDeLaRemise(l)}</div></td><td class="montant">${l.nature === "credit_rendu" ? "+ " : "− "}${francs(l.montant)}</td></tr>`).join("") + "</table>"
+    : `<p class="petit">${pageOuverte.depense ? "Aucune dépense payée" : "Aucun crédit remis"} aujourd'hui sur cette tablette.</p>`;
+}
+
+async function envoyerLesSorties() {
+  if (!(await sessionValide())) return;
+  for (const sortie of await listerSorties()) {
+    if (sortie.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_sorties_mobile`, {
+        method: "POST",
+        headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({ id_local: sortie.id_local, nature: sortie.nature, montant: sortie.montant, detail: sortie.detail, fait_le: sortie.fait_le }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) {     // 409 : deja arrivee a un essai precedent
+        sortie.envoye = true;
+        await stockerSortie(sortie);
+      } else {
+        if ([401, 403].includes(reponse.status)) sessionARefaire = true;
+        return;                                       // l'ordre compte : la suivante attend son tour
+      }
+    } catch (erreur) {
+      enLigne = false;
+      return;
+    }
+  }
+}
+
+async function telechargerSorties() {
+  if (!(await sessionValide())) return;
+  try {
+    const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_sorties_liste_mobile?select=*`, { headers: enTetes() }, 15000);
+    enLigne = true;
+    if (!liste.ok) return;                            // le SQL n'est pas encore lance
+    const lignes = await liste.json();
+    if (Array.isArray(lignes) && lignes[0]) ecrire("sorties_liste", lignes[0]);
+    const etats = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_sorties_mobile?select=id_local,nature,montant,detail,fait_le,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (!etats.ok) return;
+    const sorties = await etats.json();
+    if (Array.isArray(sorties)) ecrire("sorties_serveur", sorties);
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+async function viderLesVieillesSorties() {
+  const limite = Date.now() - JOURS_GARDES * 86400000;
+  for (const sortie of await listerSorties()) {
+    if (sortie.envoye && Date.parse(sortie.fait_le) < limite) await supprimerSortie(sortie.id_local);
   }
 }
 
@@ -1718,7 +2104,7 @@ async function validerRemise(agent, montant) {
       envoye: false,
     };
     await stockerRemise(remise);          // gardee dans la tablette AVANT tout envoi
-    remisesLocales = await listerRemises();
+    remisesLocales = utiles(await listerRemises());
     document.getElementById("carte-detail").className = "carte cache";
     document.getElementById("carte-confirmation").className = "carte";
     document.getElementById("confirmation-texte").textContent = `${francs(montant)} reçus de ${agent.nom}.`;
@@ -1863,9 +2249,8 @@ async function telechargerCarnets() {
 
 async function telechargerEtatsDesRetraits() {
   if (!(await sessionValide())) return;
-  const depuis = new Date(Date.now() - 3 * 86400000).toISOString();
   try {
-    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_retraits_mobile?select=id_local,numero_carnet,pages,total_paye,recu_le,statut_import,date_import,erreur_import&recu_le=gte.${encodeURIComponent(depuis)}&order=recu_le.desc`, { headers: enTetes() }, 10000);
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_retraits_mobile?select=id_local,numero_carnet,pages,total_paye,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 10000);
     enLigne = true;
     if (!reponse.ok) return;
     const lignes = await reponse.json();
@@ -1889,17 +2274,21 @@ async function synchroniser() {
     await envoyerLesRemises();
     await envoyerLesRetraits();
     await envoyerLesPaiements();
+    await envoyerLesSorties();
     await telechargerAgents();
     await telechargerEtatsDesRemises();
     await telechargerCarnets();
     await telechargerEtatsDesRetraits();
     await telechargerPaiements();
+    await telechargerSorties();
     await viderLesVieillesRemises();
     await viderLesVieuxRetraits();
     await viderLesVieuxPaiements();
-    remisesLocales = await listerRemises();
-    retraitsLocaux = await listerRetraits();
-    paiementsLocaux = await listerPaiements();
+    await viderLesVieillesSorties();
+    remisesLocales = utiles(await listerRemises());
+    retraitsLocaux = utiles(await listerRetraits());
+    paiementsLocaux = utiles(await listerPaiements());
+    sortiesLocales = utiles(await listerSorties());
   } finally {
     synchroEnCours = false;
   }
@@ -1913,6 +2302,7 @@ async function synchroniser() {
     if (carnetChoisi !== null && !enSaisie) afficherCarnet();
     rafraichirPaiements();
     if (payeurChoisi !== null && naturePaiement === null) afficherPayeur();
+    rafraichirSorties();      // la liste seulement : on ne refait pas le formulaire qu'elle remplit
   }
   afficherEtat();
 }
@@ -1942,10 +2332,10 @@ async function afficherEtat() {
   } else {
     bandeauListe.className = "bandeau jaune cache";
   }
-  const enAttente = (await listerRemises()).filter(r => !r.envoye).length + (await listerRetraits()).filter(r => !r.envoye).length + (await listerPaiements()).filter(p => !p.envoye).length;
+  const enAttente = (await listerRemises()).filter(r => !r.envoye).length + (await listerRetraits()).filter(r => !r.envoye).length + (await listerPaiements()).concat(await listerSorties()).filter(p => !p.envoye).length;
   const bandeauReseau = document.getElementById("bandeau-reseau");
   if (enAttente) {
-    bandeauReseau.textContent = `${enAttente} remise(s), retrait(s) ou paiement(s) gardé(s) sur la tablette, pas encore envoyé(s) : ils partiront dès qu'il y a Internet.`;
+    bandeauReseau.textContent = `${enAttente} opération(s) gardée(s) sur la tablette, pas encore envoyée(s) : elles partiront dès qu'il y a Internet.`;
     bandeauReseau.className = "bandeau rouge";
   } else if (!navigator.onLine || !enLigne) {
     bandeauReseau.textContent = "Pas d'Internet pour le moment. Tu peux continuer : tout partira au retour de la connexion.";
@@ -1960,7 +2350,9 @@ window.addEventListener("offline", () => { enLigne = false; afficherEtat(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) synchroniser(); });
 
 document.getElementById("version").textContent = "v" + VERSION_CAISSE;
-document.getElementById("pied").textContent = "Core range les remises, les retraits et les paiements quand l'ordinateur du bureau est allumé et connecté (toutes les 15 minutes).";
+document.getElementById("pied").textContent = "Core range tout ce qui est fait ici quand l'ordinateur du bureau est allumé et connecté (toutes les 15 minutes).";
+
+dessinerMenu();
 
 (async function demarrer() {
   try { await ouvrirBase(); } catch (erreur) {
