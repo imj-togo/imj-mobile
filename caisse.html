@@ -188,7 +188,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.14-1";
+const VERSION_CAISSE = "2026.12.14-2";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -472,7 +472,8 @@ function voirOnglet(nom) {
 // Retrait ordinaire en especes, une ou plusieurs pages d'un coup. La caissiere TAPE d'abord les cases
 // cochees sur le carnet du client (la tablette ne montre pas le chiffre du logiciel avant) ; la tablette
 // calcule ensuite ce que le client recoit avec la regle de Core : IMJ paie CE QUI EST SUR LE CARNET.
-// Les carnets bloques, les credits en cours et le paiement en produits restent dans Core.
+// Les carnets bloques se paient ici A L'ECHEANCE seulement (plus bas). Avant la date, les credits en cours
+// et le paiement en produits restent dans Core.
 let retraitsLocaux = [];
 let carnetChoisi = null;        // numero du carnet ouvert
 let saisiesPages = {};          // cycle_id -> { coche, cases }
@@ -490,6 +491,125 @@ function joursDepuis(iso) {
   const [a, m, j] = String(iso).slice(0, 10).split("-").map(Number);
   const [A, M, J] = jourDuBureau(new Date()).split("-").map(Number);
   return Math.round((Date.UTC(A, M - 1, J) - Date.UTC(a, m - 1, j)) / 86400000);
+}
+
+// ---- Carnet bloque a l'echeance ------------------------------------------------------
+// Core envoie pages = { bloque: { mise, epargne, bonus_complet, epargne_prevue, pages_max, pages } }.
+// Meme calcul que compte_bloque.calculer_paiement_selon_carnet : une page sans ecart vaut ce que dit le
+// logiciel, une page avec ecart vaut (cases du carnet - 1) x mise ; le bonus se calcule sur le carnet.
+let pagesEnPlus = 0;
+
+function infosBloque(carnet) {
+  return (carnet.pages && !Array.isArray(carnet.pages) && carnet.pages.bloque) || null;
+}
+
+function arrondiPair(x) {       // comme round() de Python : la moitie va vers le nombre pair
+  const bas = Math.floor(x);
+  if (x - bas === 0.5) return bas % 2 === 0 ? bas : bas + 1;
+  return Math.round(x);
+}
+
+function bonusBloque(b, epargne) {
+  if (b.epargne_prevue <= 0 || epargne <= 0) return 0;
+  const proportion = Math.min(1, epargne / b.epargne_prevue);
+  return arrondiPair(b.bonus_complet * proportion / 5) * 5;
+}
+
+function calculerBloque(b, cases) {
+  const lignes = cases.map((nombre, i) => {
+    const page = b.pages[i] || null;
+    const casesLogiciel = page ? page.cases : 0;
+    const mise = (page && page.mise) || b.mise;
+    const epargneLogiciel = page ? page.epargne : 0;
+    const ecart = nombre - casesLogiciel;
+    const epargne = ecart === 0 ? epargneLogiciel : Math.max(0, nombre - 1) * mise;
+    return { numero: i + 1, date_debut: page ? page.date_debut : null, cases: nombre, casesLogiciel, ecart, epargne, epargneLogiciel };
+  });
+  const epargne = Math.max(0, b.epargne + lignes.reduce((s, l) => s + l.epargne - l.epargneLogiciel, 0));
+  const bonus = bonusBloque(b, epargne);
+  return { lignes, epargne, bonus, total: epargne + bonus, ecarts: lignes.filter(l => l.ecart !== 0).length };
+}
+
+// Deja paye sur la tablette et pas encore range par Core : on ne le repaie pas.
+function bloqueDejaPaye(carnet) {
+  const listeLe = Date.parse(carnet.updated_at) || 0;
+  const serveur = lire("retraits_serveur", []);
+  const idsServeur = new Set(serveur.map(r => r.id_local));
+  const estBloque = (r) => r.numero_carnet === carnet.numero_carnet && (r.pages || []).some(p => p.bloque);
+  return serveur.some(r => estBloque(r) && !(r.statut_import === "importe" && r.date_import && Date.parse(r.date_import) <= listeLe))
+    || retraitsLocaux.some(r => estBloque(r) && !idsServeur.has(r.id_local));
+}
+
+function afficherBloque(carnet) {
+  const b = infosBloque(carnet);
+  const zone = document.getElementById("ret-pages");
+  const verifier = document.getElementById("ret-verifier");
+  if (bloqueDejaPaye(carnet)) {
+    zone.innerHTML = `<p class="petit">Ce carnet bloqué a déjà été payé sur la tablette. Ne le paie pas une deuxième fois.</p>`;
+    verifier.className = "cache";
+    invaliderVerification();
+    return;
+  }
+  const nombre = Math.max(1, b.pages.length) + pagesEnPlus;
+  let html = `<p class="petit"><b>Carnet bloqué à l'échéance.</b> Compte les cases cochées sur <b>chaque</b> page du carnet du client (0 si la page n'est pas sur le carnet).</p>`;
+  for (let n = 1; n <= nombre; n++) {
+    const page = b.pages[n - 1];
+    const titre = page ? `Page ${n} (du ${dateLisible(page.date_debut)})` : `Page ${n} (en plus)`;
+    const s = saisiesPages["b" + n] || { cases: "" };
+    html += `<div class="page-ligne"><label class="nom" for="pg-bloque-${n}">${titre}<div class="petit" style="margin:0;">Cases cochées sur le carnet →</div></label>
+      <input type="text" id="pg-bloque-${n}" inputmode="numeric" maxlength="2" placeholder="0 à 31" value="${echapper(s.cases)}" oninput="saisirPageBloque(${n})"></div>`;
+  }
+  if (nombre < b.pages_max) html += `<button class="secondaire" onclick="ajouterPageBloque()">+ Page du carnet en plus</button>`;
+  if (pagesEnPlus) html += `<button class="secondaire" onclick="retirerPageBloque()">Retirer la page ajoutée</button>`;
+  zone.innerHTML = html;
+  verifier.className = "";
+  invaliderVerification();
+}
+
+function saisirPageBloque(n) {
+  const champ = document.getElementById(`pg-bloque-${n}`);
+  const chiffres = champ.value.replace(/[^0-9]/g, "").slice(0, 2);
+  if (champ.value !== chiffres) champ.value = chiffres;
+  saisiesPages["b" + n] = { cases: chiffres };
+  invaliderVerification();
+}
+
+function ajouterPageBloque() { pagesEnPlus += 1; afficherCarnet(); }
+function retirerPageBloque() {
+  const b = infosBloque(carnetOuvert());
+  delete saisiesPages["b" + (Math.max(1, b.pages.length) + pagesEnPlus)];
+  pagesEnPlus -= 1;
+  afficherCarnet();
+}
+
+function verifierBloque(carnet) {
+  const b = infosBloque(carnet);
+  const message = document.getElementById("ret-message");
+  if (bloqueDejaPaye(carnet)) return;
+  const nombre = Math.max(1, b.pages.length) + pagesEnPlus;
+  const cases = [];
+  for (let n = 1; n <= nombre; n++) {
+    const texte = (saisiesPages["b" + n] || {}).cases || "";
+    const valeur = texte === "" ? NaN : parseInt(texte, 10);
+    if (!(valeur >= 0 && valeur <= 31)) { message.textContent = `Page ${n} : tape le nombre de cases cochées sur le carnet du client (0 à 31).`; return; }
+    cases.push(valeur);
+  }
+  const calcul = calculerBloque(b, cases);
+  if (calcul.total <= 0) { message.textContent = "Rien à payer selon le carnet du client. Montre le carnet à l'administratrice : elle décide."; return; }
+  verifie = { bloque: true, lignes: calcul.lignes, total: calcul.total, ecarts: calcul.ecarts };
+  let html = "<table>" + calcul.lignes.map(l => {
+    let remarque = "";
+    if (l.ecart > 0) remarque = `<div class="petit" style="margin:0; color:#842029;">ÉCART : ${l.ecart} case(s) de plus sur le carnet que dans le logiciel (noté à la charge de l'agent).</div>`;
+    else if (l.ecart < 0) remarque = `<div class="petit" style="margin:0; color:#842029;">ÉCART : ${-l.ecart} case(s) de moins sur le carnet que dans le logiciel.</div>`;
+    return `<tr><td>Page ${l.numero}<div class="petit" style="margin:0;">carnet ${l.cases} case(s) · logiciel ${l.casesLogiciel}</div>${remarque}</td><td class="montant">${francs(l.epargne)}</td></tr>`;
+  }).join("") + "</table>";
+  html += `<p class="petit">Épargne : ${francs(calcul.epargne)} · bonus IMJ : ${francs(calcul.bonus)}</p>`;
+  html += `<p class="gros" style="margin-top:12px;">À payer au client : ${francs(calcul.total)}</p>`;
+  if (calcul.ecarts) html += `<p class="petit">Le client est payé selon son carnet. Le logiciel disait ${francs(b.epargne + bonusBloque(b, b.epargne))}.</p>`;
+  document.getElementById("ret-verif").innerHTML = html;
+  document.getElementById("ret-explication").className = calcul.ecarts ? "" : "cache";
+  document.getElementById("ret-payer").className = "";
+  majBoutonPayer();
 }
 
 // La regle de Core (ecarts_carnet.montant_selon_le_carnet) : ce que le client recoit pour une page.
@@ -536,7 +656,7 @@ function chercherCarnet() {
   if (!trouves.length) {
     zone.innerHTML = "";
     info.textContent = carnets.length
-      ? "Aucun carnet ordinaire actif ne correspond. Vérifie le numéro. Un carnet bloqué se paie dans Core, page Carnets bloqués."
+      ? "Aucun carnet actif ne correspond. Vérifie le numéro."
       : "La liste des carnets n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL des retraits doit avoir été lancé).";
     return;
   }
@@ -549,6 +669,7 @@ function chercherCarnet() {
 function choisirCarnet(numero) {
   carnetChoisi = numero;
   saisiesPages = {};
+  pagesEnPlus = 0;
   verifie = null;
   document.getElementById("ret-message").textContent = "";
   document.getElementById("ret-explication").value = "";
@@ -571,7 +692,8 @@ function afficherCarnet() {
   if (!carnet) { fermerRetrait(); return; }
   document.getElementById("ret-carte").className = "carte";
   document.getElementById("ret-titre").textContent = `${carnet.nom_client} — carnet ${carnet.numero_carnet}${carnet.code_agent ? " (" + carnet.code_agent + ")" : ""}`;
-  document.getElementById("ret-refus").textContent = carnet.refus ? carnet.refus.replace(/ Son retrait se fait par une demande.*$/, "") + " Ne paie pas : Core refuse aussi ce retrait." : "";
+  document.getElementById("ret-refus").textContent = carnet.refus ? carnet.refus.replace(/ Son retrait se fait par une demande.*$/, "") + (carnet.refus.startsWith("Retrait impossible :") ? " Ne paie pas : Core refuse aussi ce retrait." : "") : "";
+  if (infosBloque(carnet)) { afficherBloque(carnet); return; }
   const deja = pagesDejaRetirees(carnet);
   const pages = (carnet.pages || []).filter(p => !deja.has(p.cycle_id));
   let html = "";
@@ -616,6 +738,7 @@ function verifierRetrait() {
   const message = document.getElementById("ret-message");
   invaliderVerification();
   if (!carnet) return;
+  if (infosBloque(carnet)) { verifierBloque(carnet); return; }
   const choisies = (carnet.pages || []).filter(p => saisiesPages[p.cycle_id] && saisiesPages[p.cycle_id].coche);
   if (!choisies.length) { message.textContent = "Coche au moins une page à retirer."; return; }
   const lignes = [];
@@ -674,7 +797,9 @@ async function payerRetrait(carnet, explication) {
       id_local: genererUUID(),
       numero_carnet: carnet.numero_carnet,
       nom_client: carnet.nom_client,
-      pages: v.lignes.map(l => ({ cycle_id: l.page.cycle_id, numero: l.page.numero, cases_carnet: l.cases })),
+      pages: v.bloque
+        ? v.lignes.map(l => ({ bloque: true, numero: l.numero, cases_carnet: l.cases }))
+        : v.lignes.map(l => ({ cycle_id: l.page.cycle_id, numero: l.page.numero, cases_carnet: l.cases })),
       total_paye: v.total,
       explication: v.ecarts ? explication.slice(0, 400) : null,
       fait_le: new Date().toISOString(),
