@@ -291,7 +291,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.14-6";
+const VERSION_CAISSE = "2026.12.16-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -1189,6 +1189,7 @@ function situation(carnet) {
       const cases = m.cases + d.cases;
       if (cases === CASES_PAR_PAGE) pageSuivante();
       else { m.cases = cases % CASES_PAR_PAGE; m.page_neuve = true; m.mise_libre = false; }
+      if (m.position !== undefined) m.position += d.cases;    // carnet bloque
       m.mise = d.mise;
       if (infos.credit) infos.credit.reste = Math.max(0, infos.credit.reste - p.montant);
       if (!infos.carnet.refus) infos.carnet = { refus: "Une mise vient d'être reçue sur ce carnet." };
@@ -1261,7 +1262,7 @@ function afficherPayeur() {
     naturePaiement = pageOuverte.nature === "penalite" ? `penalite:${Number(infos.penalites[0].id)}` : pageOuverte.nature;
   }
   if (toutCeQuIlPaie && m.refus) html += `<p class="petit">Mises : ${echapper(m.refus)}</p>`;
-  if (montrer("mise")) html += bouton("mise", "Ses mises", m.cycle_id || m.page_neuve ? `Page en cours : ${m.cases} case(s) faites sur ${CASES_PAR_PAGE}` : "La mise ouvre une nouvelle page", m.mise ? francs(m.mise) : "");
+  if (montrer("mise")) html += bouton("mise", "Ses mises", m.position ? `Page ${Math.floor((m.position - 1) / CASES_PAR_PAGE) + 1}, case ${((m.position - 1) % CASES_PAR_PAGE) + 1}` : m.cycle_id || m.page_neuve ? `Page en cours : ${m.cases} case(s) faites sur ${CASES_PAR_PAGE}` : "La mise ouvre une nouvelle page", m.mise ? francs(m.mise) : "");
   if (montrer("credit")) html += bouton("credit", `Son crédit ${echapper(nomDuCredit(infos.credit.type))}`, `${infos.credit.en_retard ? "EN RETARD, " : ""}échéance le ${dateLisible(infos.credit.echeance)}`, francs(infos.credit.reste));
   if (montrer("penalite")) for (const p of infos.penalites) html += bouton(`penalite:${Number(p.id)}`, `Pénalité ${echapper(nomDuCredit(p.type))}`, `du ${dateLisible(p.date)}`, francs(p.montant));
   if (montrer("carnet")) html += bouton("carnet", "Un nouveau carnet", infos.carnet.pages_libres ? `Seulement si le carnet papier est fini (Core compte encore ${infos.carnet.pages_libres} page(s) libre(s))` : "Toutes les pages sont finies, le client garde son numéro", "");
@@ -1326,7 +1327,7 @@ function lirePaiement() {
     if (cases > m.cases_max) return { erreur: `${m.cases_max} case(s) au plus ici.` };
     const finPage = Math.min(cases, CASES_PAR_PAGE - m.cases), suite = cases - finPage;
     const consigne = suite > 0 ? `Coche ${finPage} case(s) pour finir la page, puis ${suite} sur la page suivante.`
-      : `Coche ${cases} case(s) sur son carnet (de la case ${m.cases + 1} à la case ${m.cases + cases}).`;
+      : `Coche ${cases} case(s) sur son carnet (${m.position !== undefined ? `page ${Math.floor(m.position / CASES_PAR_PAGE) + 1}, ` : ""}de la case ${m.cases + 1} à la case ${m.cases + cases}).`;
     const ouvrePage = infos.type !== "bloque" && (suite > 0 || !(m.cycle_id || m.page_neuve));
     return { nature: "mise", montant: mise * cases, detail: { mise, cases }, phrase: `${cases} mise(s) de ${francs(mise)}`,
       consigne: consigne + (ouvrePage ? ` Écris la date de fin de la nouvelle page : ${finDePageNeuve()}.` : "") };
