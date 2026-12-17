@@ -68,6 +68,12 @@
   .page-ligne .nom { flex: 1; font-size: 16px; }
   .page-ligne input[type=text] { width: 110px; margin: 0; padding: 10px; font-size: 20px; text-align: center; }
   .page-ligne.grise { color: #8A8F98; }
+  .billets { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; margin-top: 6px; }
+  .billet { display: flex; align-items: center; gap: 8px; font-size: 15px; border-bottom: 1px solid #E4E9F0; padding: 4px 0; }
+  .billet span { flex: 1; }
+  .billet input { width: 84px; margin: 0; padding: 8px; font-size: 19px; text-align: center; flex: none; }
+  @media (max-width: 640px) { .billets { grid-template-columns: 1fr; } }
+  button.rouge { background: #DC2945; }
   #pied { font-size: 12px; color: #5C6370; text-align: center; margin: 6px 0 24px; line-height: 1.5; }
   #confirmation { text-align: center; padding: 30px 18px; }
   #confirmation .coche { font-size: 70px; color: #0D581A; line-height: 1; }
@@ -271,6 +277,36 @@
         </div>
       </div>
     </div>
+    <!-- 6. La caisse du matin et la fermeture du soir (Cloture de journee) -->
+    <div id="vue-journee" class="cache">
+      <div class="colonnes">
+        <div>
+          <div class="carte">
+            <h2>1. La caisse du matin</h2>
+            <div id="jour-matin"></div>
+          </div>
+          <div class="carte">
+            <h2>Le résumé de la journée</h2>
+            <div id="jour-resume"></div>
+            <div class="petit" id="jour-info"></div>
+            <button class="secondaire" onclick="actualiserJournee()" style="font-size:15px; padding:10px;">Actualiser</button>
+          </div>
+        </div>
+        <div>
+          <div class="carte" id="jour-fermeture">
+            <h2>2. Fermer la journée</h2>
+            <div id="jour-etat"></div>
+            <div id="jour-formulaire"></div>
+          </div>
+          <div class="carte cache" id="jour-confirmation" style="text-align:center;">
+            <div style="font-size:70px; color:#0D581A; line-height:1;">✓</div>
+            <p id="jour-confirmation-texte" style="font-size:18px; margin-top:10px;"></p>
+            <div class="petit" id="jour-confirmation-detail"></div>
+            <button onclick="document.getElementById('jour-confirmation').className = 'carte cache'">OK</button>
+          </div>
+        </div>
+      </div>
+    </div>
     <div id="pied"></div>
     </div>
     </div>
@@ -291,7 +327,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.16-1";
+const VERSION_CAISSE = "2026.12.17-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -315,13 +351,14 @@ function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringif
 let db;
 function ouvrirBase() {
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open("imj_caisse", 4);
+    const requete = indexedDB.open("imj_caisse", 5);
     requete.onupgradeneeded = (e) => {
       const base = e.target.result;
       if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("retraits")) base.createObjectStore("retraits", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("paiements")) base.createObjectStore("paiements", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("sorties")) base.createObjectStore("sorties", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("journee")) base.createObjectStore("journee", { keyPath: "id_local" });
     };
     requete.onsuccess = (e) => { db = e.target.result; resolve(); };
     requete.onerror = () => reject(requete.error);
@@ -387,6 +424,9 @@ function stockerSortie(sortie) { return ecrireDans("sorties", m => m.put(sortie)
 function supprimerSortie(idLocal) { return ecrireDans("sorties", m => m.delete(idLocal)); }
 function listerPaiements() { return listerDansLOrdre("paiements"); }     // un nouveau carnet avant sa 1re mise
 function listerSorties() { return listerDansLOrdre("sorties"); }
+function stockerJournee(ligne) { return ecrireDans("journee", m => m.put(ligne)); }
+function supprimerJournee(idLocal) { return ecrireDans("journee", m => m.delete(idLocal)); }
+function listerJournee() { return listerDansLOrdre("journee"); }
 function listerDansLOrdre(magasin) {
   return new Promise((resolve) => {
     const requete = db.transaction(magasin, "readonly").objectStore(magasin).getAll();
@@ -501,7 +541,7 @@ async function sortir() {
   document.getElementById("ret-resultats").innerHTML = "";
   ecrire("verrou", true);
   afficherEcran("verrou");
-  const enAttente = (await listerRemises()).concat(await listerRetraits()).filter(r => !r.envoye).length + (await listerPaiements()).concat(await listerSorties()).filter(p => !p.envoye).length;
+  const enAttente = await nombrePasEnvoyes();
   document.getElementById("verrou-attente").textContent = enAttente
     ? `${enAttente} opération(s) pas encore envoyée(s) : laisse la tablette allumée et connectée à Internet.`
     : "Tout est envoyé : tu peux éteindre la tablette.";
@@ -670,12 +710,14 @@ async function rafraichirTout() {
   retraitsLocaux = utiles(await listerRetraits());
   paiementsLocaux = utiles(await listerPaiements());
   sortiesLocales = utiles(await listerSorties());
+  journeeLocales = utiles(await listerJournee());
   afficherListe();
   afficherHistorique();
   if (agentChoisi) afficherDetail();
   rafraichirRetraits();
   rafraichirPaiements();
   rafraichirSorties();
+  dessinerJournee(false);
 }
 
 // Le menu de la caissiere, range comme dans Core (GROUPES_MENU et LIBELLES_PAGES de app_gui.py).
@@ -684,6 +726,7 @@ const MENU = [
   ["Quotidien", [
     { cle: "fiches", nom: "Saisir une fiche", image: "📝", vue: "paie", nature: "mise", titre: "Saisir une fiche — le client paie ses mises" },
     { cle: "retraits", nom: "Retraits", image: "💵", vue: "retrait", titre: "Retraits — carnet ordinaire" },
+    { cle: "cloture_journee", nom: "Clôture de journée", image: "🔐", vue: "journee" },
   ]],
   ["Clients & Carnets", [
     { cle: "carnets", nom: "Carnets", image: "📘", vue: "paie", nature: "carnet", titre: "Carnets — nouveau carnet, pages finies" },
@@ -716,7 +759,7 @@ function dessinerMenu() {
 function ouvrirPage(cle) {
   pageOuverte = PAGES.find(p => p.cle === cle);
   dessinerMenu();
-  for (const vue of ["remise", "retrait", "paie", "sortie"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  for (const vue of ["remise", "retrait", "paie", "sortie", "journee"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
   if (pageOuverte.vue === "retrait") {
     document.getElementById("ret-page").textContent = pageOuverte.titre;
     document.getElementById("ret-recherche").value = "";
@@ -736,6 +779,9 @@ function ouvrirPage(cle) {
     document.getElementById("sortie-jour").textContent = pageOuverte.depense ? "Dépenses d'aujourd'hui" : "Crédits d'aujourd'hui";
     document.getElementById("sortie-confirmation").className = "carte cache";
     fermerSortie();
+  } else if (pageOuverte.vue === "journee") {
+    document.getElementById("jour-confirmation").className = "carte cache";
+    dessinerJournee(true);
   }
   window.scrollTo(0, 0);
 }
@@ -1057,6 +1103,7 @@ function majBoutonPayer() {
 
 let paiementEnCours = false;
 function demanderPaiement() {
+  if (refusJourneeFermee()) return;
   const message = document.getElementById("ret-message");
   message.textContent = "";
   const carnet = carnetOuvert();
@@ -1367,6 +1414,7 @@ function majTotalPaiement() {
 }
 
 function demanderEncaissement() {
+  if (refusJourneeFermee()) return;
   const carnet = payeurOuvert(), p = lirePaiement();
   if (!carnet || !p || p.erreur || encaissementEnCours) return;
   if (p.montant > MONTANT_MAXIMUM) { document.getElementById("paie-message").textContent = "Ce montant est trop grand : vérifie les zéros."; return; }
@@ -1526,9 +1574,13 @@ function pasDansLaListe(cleServeur, locales, listeLe) {
 function caisseSelonCore() {
   const liste = listeSorties();
   if (!liste) return 0;
-  const le = Date.parse(liste.updated_at) || 0;
+  return liste.infos.solde + pasEncoreDansCore(Date.parse(liste.updated_at) || 0);
+}
+
+// Ce que la tablette a fait et qu'une liste de Core envoyee a ce moment-la ne contient pas encore (+ entre, - sort).
+function pasEncoreDansCore(le) {
   const somme = (cle, locales, valeur) => pasDansLaListe(cle, locales, le).filter(x => x.statut_import !== "erreur").reduce((s, x) => s + valeur(x), 0);
-  return liste.infos.solde + somme("etats_serveur", remisesLocales, r => r.montant) + somme("paiements_serveur", paiementsLocaux, p => p.montant)
+  return somme("etats_serveur", remisesLocales, r => r.montant) + somme("paiements_serveur", paiementsLocaux, p => p.montant)
     - somme("retraits_serveur", retraitsLocaux, r => r.total_paye) + somme("sorties_serveur", sortiesLocales, argentDeLaSortie);
 }
 
@@ -1659,6 +1711,7 @@ function majSortie() {
 }
 
 async function validerSortie() {
+  if (refusJourneeFermee()) return;
   const s = lireSortie();
   if (!s.nature || sortieEnCours) return;
   if (s.montant > MONTANT_MAXIMUM) { document.getElementById("sortie-message").textContent = "Ce montant est trop grand : vérifie les zéros."; return; }
@@ -1751,6 +1804,341 @@ async function viderLesVieillesSorties() {
   }
 }
 
+// ======================= LA CAISSE DU MATIN ET LA FERMETURE DU SOIR ===========================
+// Comme la page « Cloture de journee » de Core (cloture_journee.py), cote ordinateur journee_tablette.py.
+// Le matin : la caissiere compte le tiroir, la case « J'ai compte la caisse du matin » de Ma journee est
+// cochee dans Core (rien ne bouge dans la caisse). Le soir : elle compte les billets, explique l'ecart, sort
+// ce qui depasse le fonds de caisse, et ferme. Core attend que toutes les operations de la tablette soient
+// rangees, verifie que la caisse attendue est celle qu'elle a vue, puis ferme la journee. Ensuite, plus
+// aucun argent n'entre ni ne sort a cette date, ici comme dans Core.
+let journeeLocales = [];
+let fermetureEnCours = false;
+let degagementTouche = false;
+let cleJourneeDessinee = "";
+const LONGUEUR_MIN_JUSTIFICATION = 3;
+// Les memes que cloture_journee.BILLETS_ET_PIECES (Core les renvoie aussi avec le resume).
+const BILLETS_PAR_DEFAUT = [
+  ["b10000", "Billet de 10 000 F", 10000], ["b5000", "Billet de 5 000 F", 5000], ["b2000", "Billet de 2 000 F", 2000],
+  ["b1000", "Billet de 1 000 F", 1000], ["b500", "Billet de 500 F", 500], ["p500", "Pièce de 500 F", 500],
+  ["p250", "Pièce de 250 F", 250], ["p200", "Pièce de 200 F", 200], ["p100", "Pièce de 100 F", 100],
+  ["p50", "Pièce de 50 F", 50], ["p25", "Pièce de 25 F", 25], ["p10", "Pièce de 10 F", 10], ["p5", "Pièce de 5 F", 5],
+].map(([cle, libelle, valeur]) => ({ cle, libelle, valeur }));
+
+function listeJournee() { return lire("journee_liste", null); }
+// Le resume de Core, seulement s'il est celui d'aujourd'hui.
+function infosDuJour() {
+  const liste = listeJournee();
+  return liste && liste.infos && liste.infos.jour === jourDuBureau(new Date()) ? liste.infos : null;
+}
+function billets() {
+  const liste = listeJournee();
+  return liste && Array.isArray(liste.infos.billets) && liste.infos.billets.length ? liste.infos.billets : BILLETS_PAR_DEFAUT;
+}
+
+// Les comptages d'aujourd'hui (serveur et tablette), le plus recent d'abord.
+function comptagesDuJour() {
+  const aujourdHui = jourDuBureau(new Date()), serveur = lire("journee_serveur", []);
+  const ids = new Set(serveur.map(x => x.id_local)), locales = Object.fromEntries(journeeLocales.map(x => [x.id_local, x]));
+  return serveur.map(x => ({ ...(locales[x.id_local] || {}), ...x, quand: Date.parse(x.recu_le), etat: x.statut_import === "importe" ? "importe" : (x.statut_import === "erreur" ? "erreur" : "envoye"), erreur: x.erreur_import }))
+    .concat(journeeLocales.filter(x => !ids.has(x.id_local)).map(x => ({ ...x, quand: Date.parse(x.fait_le), etat: x.envoye ? "envoye" : "local" })))
+    .filter(l => jourDuBureau(new Date(l.quand)) === aujourdHui).sort((a, b) => b.quand - a.quand);
+}
+function dernierComptage(nature) { return comptagesDuJour().find(l => l.nature === nature) || null; }
+
+// La caisse du matin est comptee : dans Core, ou sur la tablette (pas refusee).
+function matinCompte() {
+  const infos = infosDuJour(), ligne = dernierComptage("caisse_matin");
+  if (ligne && ligne.etat !== "erreur") return { ligne };
+  if (infos && infos.caisse_matin !== null && infos.caisse_matin !== undefined) return { note: infos.caisse_matin };
+  return null;
+}
+
+// La journee d'aujourd'hui est fermee (dans Core, ou la fermeture est partie de la tablette).
+function journeeFermee() {
+  const aujourdHui = jourDuBureau(new Date()), liste = listeJournee(), infos = infosDuJour(), ligne = dernierComptage("fermeture");
+  if (ligne && ligne.etat !== "erreur") return true;
+  if (infos && infos.fermee) return true;
+  return !!(liste && liste.infos && liste.infos.dernier_jour_ferme && liste.infos.dernier_jour_ferme >= aujourdHui);
+}
+function refusJourneeFermee() {
+  if (!journeeFermee()) return false;
+  alert("La journée d'aujourd'hui est fermée : plus aucun argent ne peut entrer ni sortir à cette date.\n\nAttends demain, ou demande à la directrice de rouvrir la journée dans Core.");
+  return true;
+}
+
+// La caisse attendue ce soir : le resume de Core, plus ce que la tablette a fait et que Core n'a pas encore range.
+function enAttenteDeCore() { const liste = listeJournee(); return liste ? pasEncoreDansCore(Date.parse(liste.updated_at) || 0) : 0; }
+function attenduCeSoir() { const infos = infosDuJour(); return infos ? infos.solde_attendu + enAttenteDeCore() : 0; }
+
+function grilleBillets(prefixe) {
+  return `<div class="billets">${billets().map(b => `<label class="billet"><span>${echapper(b.libelle)}</span><input type="text" inputmode="numeric" id="${prefixe}-${echapper(b.cle)}" autocomplete="off" placeholder="0" oninput="majJournee()"></label>`).join("")}</div><div class="total" id="${prefixe}-total"></div>`;
+}
+function lireBillets(prefixe) {
+  const billetage = {};
+  let total = 0;
+  for (const b of billets()) {
+    const champ = document.getElementById(`${prefixe}-${b.cle}`);
+    if (!champ) continue;
+    const nombre = nombreTape(`${prefixe}-${b.cle}`);
+    champ.value = nombre ? String(nombre) : "";
+    if (nombre) { billetage[b.cle] = nombre; total += nombre * b.valeur; }
+  }
+  return { billetage, total };
+}
+function phraseEcart(ecart, attendu) {
+  if (ecart === 0) return `<p class="gros" style="color:#0D581A; font-size:22px;">Compte juste ✓</p>`;
+  if (ecart < 0) return `<p class="gros" style="color:#842029; font-size:22px;">Il manque ${francs(-ecart)}</p><p class="petit">Attendu : ${francs(attendu)}.</p>`;
+  return `<p class="gros" style="color:#8A6D00; font-size:22px;">${francs(ecart)} en trop</p><p class="petit">Attendu : ${francs(attendu)}.</p>`;
+}
+function etatDuComptage(l) {
+  if (l.etat === "importe") return `<span class="etat-importe">rangé par Core</span>`;
+  if (l.etat === "erreur") return `<span class="etat-erreur">REFUSÉ par Core</span>`;
+  if (l.etat === "envoye") return `<span class="etat-envoye">envoyé, Core pas encore passé</span>`;
+  return `<span class="etat-envoye">pas encore envoyé</span>`;
+}
+
+// complet : refaire aussi les formulaires (ouverture de la page). Sinon, seulement si l'etat a change,
+// pour ne pas effacer les billets qu'elle est en train de compter.
+function dessinerJournee(complet) {
+  if (pageOuverte.vue !== "journee") return;
+  const infos = infosDuJour(), matin = matinCompte(), fermee = journeeFermee();
+  const ligneMatin = dernierComptage("caisse_matin"), ligneSoir = dernierComptage("fermeture");
+  const cle = [jourDuBureau(new Date()), !!infos, matin ? (matin.ligne ? matin.ligne.etat : "core") : "non", ligneMatin ? ligneMatin.id_local : "",
+    fermee, ligneSoir ? ligneSoir.id_local + ligneSoir.etat : "", infos && infos.fermee ? "f" : ""].join("|");
+  dessinerResume();
+  if (!complet && cle === cleJourneeDessinee) { majJournee(); return; }
+  cleJourneeDessinee = cle;
+  degagementTouche = false;
+
+  // 1. La caisse du matin
+  let html = "";
+  if (matin) {
+    html = matin.ligne
+      ? `<p class="gros" style="color:#0D581A; font-size:22px;">✓ Comptée : ${francs(matin.ligne.montant)}</p><p class="petit">À ${heureLisible(new Date(matin.ligne.quand))} sur la tablette — ${etatDuComptage(matin.ligne)}</p>`
+      : `<p class="gros" style="color:#0D581A; font-size:22px;">✓ Comptée</p><p class="petit">${echapper(matin.note || "Cochée dans Core.")}</p>`;
+  } else {
+    if (ligneMatin && ligneMatin.etat === "erreur") html += `<p class="erreur">Comptage refusé par Core : ${echapper(ligneMatin.erreur || "")}. Recompte.</p>`;
+    html += infos
+      ? `<p>Selon Core, la caisse du matin est de <strong>${francs(infos.solde_ouverture)}</strong>. Compte les billets et les pièces du tiroir avant de commencer.</p>`
+      : `<p>Compte les billets et les pièces du tiroir avant de commencer. <span class="petit">(Core n'a pas encore envoyé le résumé d'aujourd'hui : il compare à son passage.)</span></p>`;
+    html += grilleBillets("matin") + `<div id="matin-ecart"></div>
+      <textarea id="matin-remarque" rows="2" maxlength="190" placeholder="Remarque (facultatif) : billet douteux, argent laissé hier soir…"></textarea>
+      <button id="matin-bouton" class="cache" onclick="validerCaisseMatin()"></button><div class="erreur" id="matin-message"></div>`;
+  }
+  document.getElementById("jour-matin").innerHTML = html;
+
+  // 2. La fermeture
+  let etat = "", formulaire = "";
+  if (infos && infos.fermee) {
+    const f = infos.fermee;
+    etat = `<p class="gros" style="color:#0D581A; font-size:22px;">✓ Journée fermée</p><p class="petit">Par ${echapper(f.par || "?")} : ${francs(f.montant_compte)} comptés, écart ${f.ecart > 0 ? "+" : ""}${francs(f.ecart)}, ${francs(f.degagement)} dégagés. Le procès-verbal s'imprime dans Core.</p>`;
+  } else if (ligneSoir && ligneSoir.etat !== "erreur") {
+    etat = `<p class="gros" style="color:#0D581A; font-size:22px;">✓ Fermeture faite à ${heureLisible(new Date(ligneSoir.quand))}</p><p>${francs(ligneSoir.montant)} comptés.</p><p class="petit">${etatDuComptage(ligneSoir)}. Core ferme la journée à son prochain passage et prépare le procès-verbal à signer. Plus rien ne peut être encaissé ni payé aujourd'hui sur la tablette.</p>`;
+  } else if (fermee) {
+    etat = `<p class="gros" style="color:#0D581A; font-size:22px;">✓ Journée fermée dans Core</p>`;
+  } else {
+    if (ligneSoir && ligneSoir.etat === "erreur") etat = `<p class="erreur">FERMETURE REFUSÉE par Core : ${echapper(ligneSoir.erreur || "")}</p><p class="petit">Rien n'est fermé. Vérifie le résumé (à gauche) et refais la fermeture.</p>`;
+    if (!infos) formulaire = `<p>Le résumé d'aujourd'hui n'est pas encore arrivé de Core. Allume l'ordinateur du bureau (Core et Internet), attends son passage (15 minutes au plus), puis touche « Actualiser ».</p>`;
+    else if (!matin) formulaire = `<p>Compte d'abord la caisse du matin (partie 1). Sans elle, Core refuse de fermer la journée.</p>`;
+    else if (attenduCeSoir() < 0) formulaire = `<p class="erreur">Selon Core, la caisse est négative (${francs(attenduCeSoir())}) : un tiroir ne peut pas être négatif, des remises manquent dans Core.</p><p>On ne ferme pas la journée tant que la directrice ne les a pas saisies (sinon tout serait noté en argent « en trop »). Appelle-la.</p>`;
+    else {
+      const comptes = infos.comptes || [];
+      formulaire = `<p class="petit">Le soir, quand plus personne ne passe à la caisse. Après la fermeture, plus aucun argent ne peut entrer ni sortir aujourd'hui.</p>`
+        + grilleBillets("soir") + `<div id="soir-ecart"></div>
+        <textarea id="soir-justification" rows="2" maxlength="480" placeholder="S'il y a un écart : pourquoi ? (obligatoire)" oninput="majJournee()"></textarea>
+        <h2 style="margin-top:18px; font-size:16px;">Ce qui va au coffre ou à la banque</h2>
+        <p class="petit" id="soir-fonds"></p>
+        <label class="petit" for="soir-compte" style="display:block; margin-top:8px;">Où va l'argent ?</label>
+        <select id="soir-compte" onchange="majJournee()" style="${STYLE_LISTE}">${comptes.map(c => `<option value="${Number(c.id)}" data-type="${echapper(c.type)}">${echapper(c.nom)}</option>`).join("")}</select>
+        <label class="petit" for="soir-degagement" style="display:block; margin-top:8px;">Montant à sortir du tiroir (0 pour rien)</label>
+        <input type="text" id="soir-degagement" inputmode="numeric" autocomplete="off" oninput="degagementTouche = true; majJournee()">
+        <input type="text" id="soir-bordereau" class="cache" maxlength="90" placeholder="Numéro du bordereau de la banque" autocomplete="off" oninput="majJournee()">
+        ${(infos.non_faits || []).length ? `<p style="margin-top:14px; font-weight:600;">Pas encore fait dans la liste du jour :</p><ul class="petit" style="margin-left:18px;">${infos.non_faits.map(t => `<li>${echapper(t)}</li>`).join("")}</ul>` + caseACocherJournee("soir-quand-meme", "Je ferme quand même (cela reste sur la liste de demain)") : ""}
+        <button id="soir-bouton" class="rouge cache" onclick="fermerLaJournee()"></button><div class="erreur" id="soir-message"></div>`;
+    }
+  }
+  document.getElementById("jour-etat").innerHTML = etat;
+  document.getElementById("jour-formulaire").innerHTML = formulaire;
+  majJournee();
+}
+
+function caseACocherJournee(id, texte) {
+  return `<div class="page-ligne"><input type="checkbox" id="${id}" onchange="majJournee()"><label class="nom" for="${id}">${texte}</label></div>`;
+}
+
+function dessinerResume() {
+  const liste = listeJournee(), infos = infosDuJour(), zone = document.getElementById("jour-resume");
+  document.getElementById("jour-info").textContent = liste ? `Résumé envoyé par Core à ${heureLisible(new Date(liste.updated_at))} (jour ${FORMAT_JOUR_COURT.format(new Date(liste.updated_at))}).` : "";
+  if (!infos) {
+    zone.innerHTML = `<p class="petit">${liste ? "Le dernier résumé reçu n'est pas celui d'aujourd'hui." : "Aucun résumé reçu (Core l'envoie toutes les 15 minutes, et le SQL de la clôture de journée doit avoir été lancé)."}</p>`;
+    return;
+  }
+  const ligne = (nom, montant, style) => `<tr${style ? ` style="${style}"` : ""}><td>${nom}</td><td class="montant">${francs(montant)}</td></tr>`;
+  const detail = (objet) => Object.entries(objet || {}).map(([nom, montant]) => ligne(`<span class="petit" style="margin-left:14px;">${echapper(nom)}</span>`, montant)).join("");
+  const attente = enAttenteDeCore();
+  let html = "<table>" + ligne("Caisse du matin", infos.solde_ouverture, "font-weight:700;")
+    + ligne("Entrées du jour", infos.total_entrees, "font-weight:700;") + detail(infos.entrees)
+    + ligne("Sorties du jour", infos.total_sorties, "font-weight:700;") + detail(infos.sorties);
+  if (attente) html += `<tr><td>Fait sur la tablette, pas encore rangé par Core</td><td class="montant">${attente > 0 ? "+ " : "− "}${francs(Math.abs(attente))}</td></tr>`;
+  html += "</table>" + `<div class="total">Caisse attendue ce soir : ${francs(attenduCeSoir())}</div>`;
+  if ((infos.points || []).length) html += `<p style="margin-top:12px; font-weight:600;">Points à régler (ils n'empêchent pas de fermer) :</p><ul class="petit" style="margin-left:18px;">${infos.points.map(p => `<li>${echapper(p)}</li>`).join("")}</ul>`;
+  zone.innerHTML = html;
+}
+
+function majJournee() {
+  const infos = infosDuJour();
+  if (document.getElementById("matin-bouton")) {
+    const { total } = lireBillets("matin"), bouton = document.getElementById("matin-bouton");
+    document.getElementById("matin-total").textContent = `Total compté : ${francs(total)}`;
+    document.getElementById("matin-ecart").innerHTML = total && infos ? phraseEcart(total - infos.solde_ouverture, infos.solde_ouverture) + (total !== infos.solde_ouverture ? `<p class="petit">Préviens la directrice. Le comptage est noté dans Core tel quel.</p>` : "") : "";
+    bouton.className = total ? "" : "cache";
+    bouton.textContent = `J'ai compté la caisse du matin : ${francs(total)}`;
+  }
+  if (document.getElementById("soir-bouton")) {
+    const s = lireFermeture(), bouton = document.getElementById("soir-bouton");
+    document.getElementById("soir-total").textContent = `Total compté : ${francs(s.total)}`;
+    document.getElementById("soir-ecart").innerHTML = s.total ? phraseEcart(s.ecart, s.attendu) : "";
+    document.getElementById("soir-fonds").textContent = `Fonds de caisse : ${francs(infos.fonds_de_caisse)} (il reste dans le tiroir pour demain). À sortir : ${francs(Math.max(s.total - infos.fonds_de_caisse, 0))}.`;
+    document.getElementById("soir-bordereau").className = s.avecBordereau ? "" : "cache";
+    document.getElementById("soir-message").textContent = s.erreur || "";
+    bouton.className = s.pret ? "rouge" : "rouge cache";
+    bouton.textContent = `Fermer la journée (${francs(s.total)} comptés)`;
+  }
+}
+
+// La fermeture telle qu'elle est tapee : { total, ecart, attendu, pret, erreur, ... }.
+function lireFermeture() {
+  const infos = infosDuJour(), { billetage, total } = lireBillets("soir"), attendu = attenduCeSoir(), ecart = total - attendu;
+  const champ = document.getElementById("soir-degagement"), choix = document.getElementById("soir-compte");
+  if (!degagementTouche) champ.value = total > infos.fonds_de_caisse ? String(total - infos.fonds_de_caisse) : "";
+  const degagement = nombreTape("soir-degagement");
+  champ.value = degagement ? degagement.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") : (degagementTouche && champ.value.trim() !== "" ? "0" : "");
+  const option = choix && choix.selectedOptions[0];
+  const avecBordereau = !!(degagement && option && ["banque", "microfinance"].includes(option.dataset.type));
+  const justification = document.getElementById("soir-justification").value.replace(/\s+/g, " ").trim();
+  const reference = document.getElementById("soir-bordereau").value.trim();
+  const quandMeme = document.getElementById("soir-quand-meme");
+  const s = { billetage, total, attendu, ecart, justification, avecBordereau, reference, pret: false, erreur: "",
+    degagement: degagement ? { compte_id: option ? Number(option.value) : null, montant: degagement, reference } : { montant: 0 } };
+  if (!total) return s;
+  if (ecart !== 0 && justification.length < LONGUEUR_MIN_JUSTIFICATION) return { ...s, erreur: "Il y a un écart : écris pourquoi avant de fermer." };
+  if (degagement > total) return { ...s, erreur: `On ne peut pas sortir ${francs(degagement)} : il n'y a que ${francs(total)} dans le tiroir.` };
+  if (degagement && !option) return { ...s, erreur: "Choisis où va l'argent." };
+  if (avecBordereau && !reference) return { ...s, erreur: "Écris le numéro du bordereau de la banque." };
+  if (quandMeme && !quandMeme.checked) return { ...s, erreur: "Coche « Je ferme quand même » pour fermer." };
+  return { ...s, pret: true };
+}
+
+async function validerCaisseMatin() {
+  if (fermetureEnCours) return;
+  const { billetage, total } = lireBillets("matin"), infos = infosDuJour();
+  if (!total) return;
+  if (total > MONTANT_MAXIMUM) { document.getElementById("matin-message").textContent = "Ce montant est trop grand : vérifie le nombre de billets."; return; }
+  if (!confirm(`La caisse du matin : ${francs(total)} comptés ?` + (infos && total !== infos.solde_ouverture ? `\n\nCore attend ${francs(infos.solde_ouverture)}.` : ""))) return;
+  const remarque = document.getElementById("matin-remarque").value.replace(/\s+/g, " ").trim().slice(0, 190);
+  await enregistrerComptage({ nature: "caisse_matin", montant: total, detail: { billetage, attendu_vu: infos ? infos.solde_ouverture : null, remarque: remarque || null } },
+    `Caisse du matin : ${francs(total)} comptés.`);
+}
+
+async function fermerLaJournee() {
+  if (fermetureEnCours || journeeFermee()) return;
+  const s = lireFermeture();
+  if (!s.pret) return;
+  if (s.total > MONTANT_MAXIMUM) { document.getElementById("soir-message").textContent = "Ce montant est trop grand : vérifie le nombre de billets."; return; }
+  const option = document.getElementById("soir-compte").selectedOptions[0];
+  const question = `Fermer la journée ?\n\nCompté : ${francs(s.total)}\nAttendu : ${francs(s.attendu)}`
+    + (s.ecart ? `\nÉcart : ${s.ecart > 0 ? "+" : "−"}${francs(Math.abs(s.ecart))}` : "")
+    + `\nSorti du tiroir : ${francs(s.degagement.montant)}${s.degagement.montant && option ? " vers " + option.textContent : ""}`
+    + `\n\nAprès la fermeture, plus aucun argent ne peut entrer ni sortir aujourd'hui.`;
+  if (!confirm(question)) return;
+  await enregistrerComptage({ nature: "fermeture", montant: s.total, detail: { billetage: s.billetage, attendu_vu: s.attendu, justification: s.justification || null, degagement: s.degagement } },
+    `Journée fermée : ${francs(s.total)} comptés.`);
+}
+
+async function enregistrerComptage(c, phrase) {
+  fermetureEnCours = true;
+  try {
+    const ligne = { id_local: genererUUID(), ...c, fait_le: new Date().toISOString(), envoye: false };
+    await stockerJournee(ligne);             // garde dans la tablette AVANT tout envoi
+    journeeLocales = utiles(await listerJournee());
+    dessinerJournee(true);
+    document.getElementById("jour-confirmation").className = "carte";
+    document.getElementById("jour-confirmation-texte").textContent = phrase;
+    const detail = document.getElementById("jour-confirmation-detail");
+    detail.textContent = "Enregistré sur la tablette, envoi à Core en cours…";
+    montrerFiche("jour-confirmation");
+    while (synchroEnCours) await new Promise(r => setTimeout(r, 300));     // un envoi deja en route : on attend son tour
+    await synchroniser();
+    const apres = (await listerJournee()).find(x => x.id_local === ligne.id_local);
+    detail.textContent = apres && apres.envoye ? "Envoyé. Core le range dès que l'ordinateur du bureau est allumé et connecté."
+      : "Pas encore envoyé : c'est gardé ici et cela partira tout seul (après les autres opérations de la tablette).";
+  } finally {
+    fermetureEnCours = false;
+  }
+}
+
+async function actualiserJournee() {
+  document.getElementById("jour-info").textContent = "Actualisation…";
+  await synchroniser();
+}
+
+// Envoye en dernier, et seulement quand tout le reste de la tablette est parti : Core range dans l'ordre.
+async function envoyerLaJournee() {
+  if (!(await sessionValide())) return;
+  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties());
+  if (autres.some(x => !x.envoye)) return;
+  for (const ligne of await listerJournee()) {
+    if (ligne.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_journee_mobile`, {
+        method: "POST",
+        headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({ id_local: ligne.id_local, nature: ligne.nature, montant: ligne.montant, detail: ligne.detail, fait_le: ligne.fait_le }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) {     // 409 : deja arrivee a un essai precedent
+        ligne.envoye = true;
+        await stockerJournee(ligne);
+      } else {
+        if ([401, 403].includes(reponse.status)) sessionARefaire = true;
+        return;                                       // l'ordre compte : la suivante attend son tour
+      }
+    } catch (erreur) {
+      enLigne = false;
+      return;
+    }
+  }
+}
+
+async function telechargerJournee() {
+  if (!(await sessionValide())) return;
+  try {
+    const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_journee_liste_mobile?select=*`, { headers: enTetes() }, 15000);
+    enLigne = true;
+    if (!liste.ok) return;                            // le SQL n'est pas encore lance
+    const lignes = await liste.json();
+    if (Array.isArray(lignes) && lignes[0]) ecrire("journee_liste", lignes[0]);
+    const etats = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_journee_mobile?select=id_local,nature,montant,fait_le,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (!etats.ok) return;
+    const comptages = await etats.json();
+    if (Array.isArray(comptages)) ecrire("journee_serveur", comptages);
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+async function viderLaVieilleJournee() {
+  const limite = Date.now() - JOURS_GARDES * 86400000;
+  for (const ligne of await listerJournee()) {
+    if (ligne.envoye && Date.parse(ligne.fait_le) < limite) await supprimerJournee(ligne.id_local);
+  }
+}
+
+async function nombrePasEnvoyes() {
+  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee());
+  return toutes.filter(x => !x.envoye).length;
+}
+
 // ---- Les recus a imprimer : LE MEME RECU QUE CORE (recus.py et contrats.py), en PDF A4 -----
 // Copie client + « coupez ici » + copie IMJ. Si le recu change dans Core, il change aussi ici.
 // Le recu est une liste de traces en millimetres, ecrite en PDF (vrai texte) ou dessinee en apercu.
@@ -1824,8 +2212,8 @@ function copieDuRecu(r, y0, etiquette) {
   traces.push({ genre: "trait", x1: 10, x2: 10 + l * cases.length, y, e: 0.6, couleur: RECU_TITRE });
   cases.forEach((t, i) => ecrire(t, 10 + l * i, y, 6, 9, { cote: "centre", l }));
   const x = 10 + l * (cases.length - 1);
-  ecrire("Caisse : Tablette", x, y + 6, 3.5, 7.5, { cote: "centre", l, couleur: RECU_GRIS });
-  ecrire(`Nom : ${lire("nom_caissiere", "")}`, x, y + 9.5, 3.5, 7.5, { cote: "centre", l, couleur: RECU_GRIS });
+  // Comme Core (recus._pied_signatures_recu) : aucun poste n'est rempli, donc seulement le nom.
+  ecrire(`Nom : ${lire("nom_caissiere", "")}`, x, y + 6, 3.5, 7.5, { cote: "centre", l, couleur: RECU_GRIS });
   return traces;
 }
 
@@ -2083,6 +2471,7 @@ function majApercu() {
 }
 
 function demanderConfirmation() {
+  if (refusJourneeFermee()) return;
   const message = document.getElementById("remise-message");
   message.textContent = "";
   const agent = lire("agents", []).find(a => a.code_agent === agentChoisi);
@@ -2288,20 +2677,24 @@ async function synchroniser() {
     await envoyerLesRetraits();
     await envoyerLesPaiements();
     await envoyerLesSorties();
+    await envoyerLaJournee();          // en dernier : seulement quand tout le reste est parti
     await telechargerAgents();
     await telechargerEtatsDesRemises();
     await telechargerCarnets();
     await telechargerEtatsDesRetraits();
     await telechargerPaiements();
     await telechargerSorties();
+    await telechargerJournee();
     await viderLesVieillesRemises();
     await viderLesVieuxRetraits();
     await viderLesVieuxPaiements();
     await viderLesVieillesSorties();
+    await viderLaVieilleJournee();
     remisesLocales = utiles(await listerRemises());
     retraitsLocaux = utiles(await listerRetraits());
     paiementsLocaux = utiles(await listerPaiements());
     sortiesLocales = utiles(await listerSorties());
+    journeeLocales = utiles(await listerJournee());
   } finally {
     synchroEnCours = false;
   }
@@ -2316,6 +2709,7 @@ async function synchroniser() {
     rafraichirPaiements();
     if (payeurChoisi !== null && naturePaiement === null) afficherPayeur();
     rafraichirSorties();      // la liste seulement : on ne refait pas le formulaire qu'elle remplit
+    dessinerJournee(false);   // le resume et l'etat seulement : pas les billets qu'elle compte
   }
   afficherEtat();
 }
@@ -2345,7 +2739,7 @@ async function afficherEtat() {
   } else {
     bandeauListe.className = "bandeau jaune cache";
   }
-  const enAttente = (await listerRemises()).filter(r => !r.envoye).length + (await listerRetraits()).filter(r => !r.envoye).length + (await listerPaiements()).concat(await listerSorties()).filter(p => !p.envoye).length;
+  const enAttente = await nombrePasEnvoyes();
   const bandeauReseau = document.getElementById("bandeau-reseau");
   if (enAttente) {
     bandeauReseau.textContent = `${enAttente} opération(s) gardée(s) sur la tablette, pas encore envoyée(s) : elles partiront dès qu'il y a Internet.`;
