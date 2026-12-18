@@ -298,6 +298,28 @@
         </div>
       </div>
     </div>
+    <!-- 10. Ma journee : la liste du jour de la caisse -->
+    <div id="vue-mj" class="cache">
+      <div class="carte">
+        <h2>Ma journée</h2>
+        <p class="petit" id="mj-info"></p>
+        <p style="font-size:18px; font-weight:700; color:#0B4FB3;" id="mj-resume"></p>
+        <p class="petit">Pour un crédit en retard, une pénalité ou une demande : coche la case en écrivant ce qui a été fait (appel, visite, promesse). La ligne revient demain si rien n'a changé. La liste à imprimer se fait dans Core.</p>
+        <div id="mj-liste"></div>
+      </div>
+    </div>
+
+    <!-- 11. Rapport du jour (7 derniers jours) -->
+    <div id="vue-rap" class="cache">
+      <div class="carte">
+        <h2>Rapport du jour</h2>
+        <label for="rap-jour" style="display:block; margin-top:8px; font-weight:600;">Jour</label>
+        <select id="rap-jour" style="width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:10px;" onchange="dessinerRapport()"></select>
+        <div id="rap-contenu"></div>
+        <p class="petit">Le PDF du rapport (archive) et le rapport par agent se font dans Core.</p>
+      </div>
+    </div>
+
     <!-- 9. Les fournitures du bureau : achat et sortie -->
     <div id="vue-fourn" class="cache">
       <div class="colonnes">
@@ -473,7 +495,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.18-6";
+const VERSION_CAISSE = "2026.12.18-7";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -498,7 +520,7 @@ function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringif
 let db;
 function ouvrirBase() {
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open("imj_caisse", 8);
+    const requete = indexedDB.open("imj_caisse", 9);
     requete.onupgradeneeded = (e) => {
       const base = e.target.result;
       if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
@@ -509,6 +531,7 @@ function ouvrirBase() {
       if (!base.objectStoreNames.contains("clients")) base.createObjectStore("clients", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("alim")) base.createObjectStore("alim", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("fourn")) base.createObjectStore("fourn", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("taches")) base.createObjectStore("taches", { keyPath: "id_local" });
     };
     requete.onsuccess = (e) => { db = e.target.result; resolve(); };
     requete.onerror = () => reject(requete.error);
@@ -586,6 +609,9 @@ function listerAlim() { return listerDansLOrdre("alim"); }
 function stockerFourn(ligne) { return ecrireDans("fourn", m => m.put(ligne)); }
 function supprimerFourn(idLocal) { return ecrireDans("fourn", m => m.delete(idLocal)); }
 function listerFourn() { return listerDansLOrdre("fourn"); }
+function stockerTache(ligne) { return ecrireDans("taches", m => m.put(ligne)); }
+function supprimerTache(idLocal) { return ecrireDans("taches", m => m.delete(idLocal)); }
+function listerTaches() { return listerDansLOrdre("taches"); }
 function listerDansLOrdre(magasin) {
   return new Promise((resolve) => {
     const requete = db.transaction(magasin, "readonly").objectStore(magasin).getAll();
@@ -873,6 +899,7 @@ async function rafraichirTout() {
   clientsLocaux = utiles(await listerClients());
   alimLocales = utiles(await listerAlim());
   fournLocales = utiles(await listerFourn());
+  tachesLocales = utiles(await listerTaches());
   afficherListe();
   afficherHistorique();
   if (agentChoisi) afficherDetail();
@@ -887,10 +914,12 @@ async function rafraichirTout() {
 // Si le menu change dans Core, il change aussi ici. "vue" : l'ecran montre ; "nature" : ce que le client paie.
 const MENU = [
   ["Quotidien", [
+    { cle: "ma_journee", nom: "Ma journée", image: "✅", vue: "mj" },
     { cle: "fiches", nom: "Saisir une fiche", image: "📝", vue: "paie", nature: "mise", titre: "Saisir une fiche — le client paie ses mises" },
     { cle: "retraits", nom: "Retraits", image: "💵", vue: "retrait", titre: "Retraits — carnet ordinaire" },
     { cle: "vente_carnet", nom: "Vente de carnet", image: "🛍️", vue: "client" },
     { cle: "alimentation", nom: "Alimentation", image: "🛒", vue: "alim" },
+    { cle: "rapport", nom: "Rapport du jour", image: "📊", vue: "rap" },
     { cle: "cloture_journee", nom: "Clôture de journée", image: "🔐", vue: "journee" },
   ]],
   ["Clients & Carnets", [
@@ -925,7 +954,7 @@ function dessinerMenu() {
 function ouvrirPage(cle) {
   pageOuverte = PAGES.find(p => p.cle === cle);
   dessinerMenu();
-  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
   if (pageOuverte.vue === "retrait") {
     document.getElementById("ret-page").textContent = pageOuverte.titre;
     document.getElementById("ret-recherche").value = "";
@@ -956,6 +985,10 @@ function ouvrirPage(cle) {
     if (!modeAlim || modeAlim === "mafle" && !mafleRetrait) modeAlim = "vente";
     dessinerAlim();
     preparerRecusPasses("al");
+  } else if (pageOuverte.vue === "mj") {
+    dessinerMaJournee();
+  } else if (pageOuverte.vue === "rap") {
+    dessinerRapport();
   } else if (pageOuverte.vue === "fourn") {
     document.getElementById("fo-confirmation").className = "carte cache";
     fournChoisie = null;
@@ -2314,7 +2347,7 @@ async function actualiserJournee() {
 // Envoye en dernier, et seulement quand tout le reste de la tablette est parti : Core range dans l'ordre.
 async function envoyerLaJournee() {
   if (!(await sessionValide())) return;
-  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn());
+  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn(), await listerTaches());
   if (autres.some(x => !x.envoye)) return;
   for (const ligne of await listerJournee()) {
     if (ligne.envoye) continue;
@@ -2364,7 +2397,7 @@ async function viderLaVieilleJournee() {
 }
 
 async function nombrePasEnvoyes() {
-  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn());
+  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn(), await listerTaches());
   return toutes.filter(x => !x.envoye).length;
 }
 
@@ -2649,6 +2682,165 @@ async function viderLesVieuxClients() {
   const limite = Date.now() - JOURS_RECUS_GARDES * 86400000;
   for (const c of await listerClients()) {
     if (c.envoye && Date.parse(c.fait_le) < limite) await supprimerClient(c.id_local);
+  }
+}
+
+// ======================= MA JOURNEE ET RAPPORT DU JOUR ======================================
+// Comme les pages Ma journee et Rapport du jour de Core (taches_journee.py, rapports.py) : Core envoie
+// la liste du jour de la caisse et le rapport des 7 derniers jours (ma_journee_tablette.py) ; la tablette
+// envoie les cases cochees ou decochees dans caisse_taches_mobile. Pas d'argent ici.
+let tachesLocales = [];
+let tacheEnCours = false;
+const DETAIL_MAX = 6;
+
+function listeMaJournee() { return lire("mj_liste", null); }
+
+// L'etat d'une case : ce que Core a envoye, puis ce que la tablette a fait depuis (la derniere action gagne).
+function etatDesTaches() {
+  const liste = listeMaJournee();
+  if (!liste) return [];
+  const aujourdHui = jourDuBureau(new Date());
+  const depuis = pasDansLaListe("taches_serveur", tachesLocales, Date.parse(liste.updated_at) || 0)
+    .filter(x => x.statut_import !== "erreur" && jourDuBureau(new Date(x.fait_le || x.recu_le)) === aujourdHui)
+    .sort((a, b) => Date.parse(a.fait_le || a.recu_le) - Date.parse(b.fait_le || b.recu_le));
+  const derniere = {};
+  for (const x of depuis) derniere[x.cle_tache] = x;
+  const memeJour = liste.infos.jour === aujourdHui;
+  return liste.infos.taches.map(t => {
+    const x = derniere[t.cle];
+    if (!memeJour) return { ...t, fait: false, note: null, fait_par: null, ancienne: true };
+    if (!x) return t;
+    return { ...t, fait: x.action === "cocher", note: x.action === "cocher" ? x.note : null, fait_par: x.action === "cocher" ? `${x.nom || "la caisse"} (tablette, envoi à Core)` : null };
+  });
+}
+
+function dessinerMaJournee() {
+  const zone = document.getElementById("mj-liste"), liste = listeMaJournee();
+  document.getElementById("mj-info").textContent = liste ? `Liste de Core du ${FORMAT_JOUR_COURT.format(new Date(liste.updated_at))} à ${heureLisible(new Date(liste.updated_at))}. Les lignes « vérifiées par Core » se cochent toutes seules quand c'est réglé.` : "";
+  if (!liste) {
+    document.getElementById("mj-resume").textContent = "";
+    zone.innerHTML = `<p class="petit">La liste du jour n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL de Ma journée doit avoir été lancé).</p>`;
+    return;
+  }
+  const taches = etatDesTaches(), aFaire = taches.filter(t => !t.fait), faits = taches.filter(t => t.fait);
+  aFaire.sort((a, b) => (b.bloquant ? 1 : 0) - (a.bloquant ? 1 : 0));
+  document.getElementById("mj-resume").textContent = `Caisse — ${FORMAT_JOUR_COURT.format(new Date())} : ${aFaire.length} à faire, ${faits.length} fait(s)`;
+  const ligne = (t) => {
+    const i = taches.indexOf(t);
+    const titre = (t.bloquant && !t.fait ? "OBLIGATOIRE AVANT LA CLÔTURE : " : "") + t.titre;
+    const couleur = t.bloquant && !t.fait ? "#B42318" : (t.fait ? "#5B6B7F" : "#0F2747");
+    const sorte = t.cle === "fixe:caisse_matin" ? "dans Clôture de journée" : ({ auto: "vérifiée par Core", main: "à cocher", perso: "tâche ajoutée" }[t.genre] || "");
+    const page = t.cle === "fixe:caisse_matin" ? "cloture_journee" : t.page;
+    const ouvrir = page && PAGES.some(p => p.cle === page) ? `<button class="secondaire" style="width:auto; margin:6px 0 0 0; padding:8px 14px; font-size:15px;" onclick="ouvrirPage('${page}')">Ouvrir</button>` : "";
+    let detail = t.detail.slice(0, DETAIL_MAX);
+    if (t.detail.length + (t.plus || 0) > DETAIL_MAX) detail.push(`… et ${t.detail.length + (t.plus || 0) - DETAIL_MAX} autre(s) : tout est sur le papier imprimé dans Core.`);
+    if (t.cle === "fixe:caisse_matin" && !t.fait) detail.push("Se compte dans « Clôture de journée ».");
+    if (t.fait && (t.note || t.fait_par)) detail.push("Fait" + (t.fait_par ? ` par ${t.fait_par}` : "") + (t.note ? ` : ${t.note}` : ""));
+    return `<div style="border:1px solid #E1E7EF; border-radius:10px; padding:10px 12px; margin:8px 0; background:${t.fait ? "#FFFFFF" : "#F5F8FC"};">
+      <label style="display:flex; gap:10px; align-items:flex-start; font-weight:700; color:${couleur};">
+        <input type="checkbox" style="width:26px; height:26px; margin:0; flex:none;" ${t.fait ? "checked" : ""} ${t.cochable && !t.ancienne ? "" : "disabled"} onchange="changerTache(${i}, this)">
+        <span>${echapper(titre)} <span class="petit" style="font-weight:400;">· ${sorte}</span></span></label>
+      ${detail.map(d => `<div class="petit" style="margin:2px 0 0 36px;">${echapper(d)}</div>`).join("")}
+      <div style="margin-left:36px;">${ouvrir}</div></div>`;
+  };
+  zone.innerHTML = (liste.infos.jour !== jourDuBureau(new Date()) ? `<p class="erreur">Cette liste est celle du ${FORMAT_JOUR_COURT.format(new Date(liste.infos.jour + "T12:00:00"))} : attends que Core envoie celle d'aujourd'hui.</p>` : "")
+    + (aFaire.length ? `<p style="font-weight:700; color:#0B4FB3; margin:4px 0;">À FAIRE</p>${aFaire.map(ligne).join("")}` : "")
+    + (faits.length ? `<p style="font-weight:700; color:#0D581A; margin:14px 0 4px;">DÉJÀ FAIT</p>${faits.map(ligne).join("")}` : "");
+}
+
+async function changerTache(i, caseACocher) {
+  const t = etatDesTaches()[i];
+  if (!t || tacheEnCours) { dessinerMaJournee(); return; }
+  const action = caseACocher.checked ? "cocher" : "decocher";
+  let note = null;
+  if (action === "cocher" && t.note_obligatoire) {
+    note = (prompt(`${t.titre}\n\nÉcris ce qui a été fait aujourd'hui (appel, visite, promesse de payer...).`) || "").replace(/\s+/g, " ").trim();
+    if (note.length < 3) { dessinerMaJournee(); return; }
+  }
+  if (action === "decocher" && !confirm(`Décocher « ${t.titre} » ?`)) { dessinerMaJournee(); return; }
+  tacheEnCours = true;
+  try {
+    await stockerTache({ id_local: genererUUID(), cle_tache: t.cle, titre: t.titre, action, note, nom: lire("nom_caissiere", "") || null, fait_le: new Date().toISOString(), envoye: false });
+    tachesLocales = utiles(await listerTaches());
+    dessinerMaJournee();
+    await synchroniser();
+  } finally {
+    tacheEnCours = false;
+  }
+}
+
+function dessinerRapport() {
+  const liste = listeMaJournee(), choix = document.getElementById("rap-jour"), zone = document.getElementById("rap-contenu");
+  if (!liste) {
+    choix.innerHTML = "";
+    zone.innerHTML = `<p class="petit">Le rapport n'est pas encore arrivé (Core l'envoie toutes les 15 minutes, et le SQL de Ma journée doit avoir été lancé).</p>`;
+    return;
+  }
+  const rapports = liste.infos.rapports, garde = choix.value;
+  choix.innerHTML = rapports.map(r => `<option value="${r.date}">${FORMAT_JOUR_LONG.format(new Date(r.date + "T12:00:00"))}</option>`).join("");
+  if (rapports.some(r => r.date === garde)) choix.value = garde;
+  const r = rapports.find(x => x.date === choix.value) || rapports[0];
+  const tuile = (nom, valeur, couleur = "#0B4FB3") => `<div style="flex:1 1 140px; border:1px solid #E1E7EF; border-radius:10px; padding:12px; text-align:center;"><div class="petit" style="margin:0;">${nom}</div><div style="font-size:21px; font-weight:700; color:${couleur};">${valeur}</div></div>`;
+  zone.innerHTML = `<div style="display:flex; flex-wrap:wrap; gap:8px; margin:10px 0;">
+      ${tuile("Total collecté", francs(r.total_collecte))}${tuile("Opérations", r.nombre_operations)}${tuile("1ères mises (IMJ)", r.nombre_premieres_mises_imj)}${tuile("Fiches traitées", r.nombre_fiches_traitees)}</div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; margin:10px 0;">
+      ${tuile("Entrées caisse", francs(r.entrees_caisse), "#0D581A")}${tuile("Sorties caisse", francs(r.sorties_caisse), "#B42318")}${tuile("Solde caisse global", francs(r.solde_caisse_global))}</div>
+    <p class="petit">Le solde est celui de Core au moment de la liste (${heureLisible(new Date(liste.updated_at))}) ; ce qui vient d'être fait sur la tablette n'y est peut-être pas encore.</p>
+    <h2 style="margin-top:16px;">Fiches traitées (tous agents)</h2>`
+    + (r.fiches.length ? "<table>" + r.fiches.map(f => `<tr><td>${echapper(f.reference)}<div class="petit" style="margin:0;">${echapper(f.agent)} · ${f.lignes} ligne(s) · ${f.statut === "terminee" ? "Terminée" : "En cours"}</div></td><td class="montant">${francs(f.total)}</td></tr>`).join("") + "</table>"
+      : `<p class="petit">Aucune fiche traitée ce jour-là.</p>`);
+}
+
+function rafraichirMaJournee() {
+  if (pageOuverte.vue === "mj") dessinerMaJournee();
+  if (pageOuverte.vue === "rap") dessinerRapport();
+}
+
+async function envoyerLesTaches() {
+  if (!(await sessionValide())) return;
+  for (const x of await listerTaches()) {
+    if (x.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_taches_mobile`, {
+        method: "POST", headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({ id_local: x.id_local, cle_tache: x.cle_tache, action: x.action, note: x.note, nom: x.nom, fait_le: x.fait_le }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) {
+        x.envoye = true;
+        await stockerTache(x);
+      } else {
+        if ([401, 403].includes(reponse.status)) sessionARefaire = true;
+        return;                                   // l'ordre compte : cocher puis decocher
+      }
+    } catch (erreur) {
+      enLigne = false;
+      return;
+    }
+  }
+}
+
+async function telechargerMaJournee() {
+  if (!(await sessionValide())) return;
+  try {
+    const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_ma_journee_liste_mobile?select=*`, { headers: enTetes() }, 15000);
+    enLigne = true;
+    if (!liste.ok) return;                        // le SQL n'est pas encore lance
+    const lignes = await liste.json();
+    if (Array.isArray(lignes) && lignes[0]) ecrire("mj_liste", lignes[0]);
+    const etats = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_taches_mobile?select=id_local,cle_tache,action,note,nom,fait_le,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (!etats.ok) return;
+    const cases = await etats.json();
+    if (Array.isArray(cases)) ecrire("taches_serveur", cases);
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+async function viderLesVieillesTaches() {
+  const limite = Date.now() - JOURS_GARDES * 86400000;
+  for (const x of await listerTaches()) {
+    if (x.envoye && Date.parse(x.fait_le) < limite) await supprimerTache(x.id_local);
   }
 }
 
@@ -3981,6 +4173,7 @@ async function synchroniser() {
     await envoyerLesSorties();
     await envoyerLesAlim();            // apres les retraits : un Maƒle se rattache a son retrait
     await envoyerLesFourn();
+    await envoyerLesTaches();
     await envoyerLaJournee();          // en dernier : seulement quand tout le reste est parti
     await telechargerAgents();
     await telechargerEtatsDesRemises();
@@ -3992,6 +4185,7 @@ async function synchroniser() {
     await telechargerClients();
     await telechargerAlim();
     await telechargerFourn();
+    await telechargerMaJournee();
     await viderLesVieillesRemises();
     await viderLesVieuxRetraits();
     await viderLesVieuxPaiements();
@@ -4000,6 +4194,7 @@ async function synchroniser() {
     await viderLesVieuxClients();
     await viderLesVieuxAlim();
     await viderLesVieillesFourn();
+    await viderLesVieillesTaches();
     remisesLocales = utiles(await listerRemises());
     retraitsLocaux = utiles(await listerRetraits());
     paiementsLocaux = utiles(await listerPaiements());
@@ -4008,6 +4203,7 @@ async function synchroniser() {
     clientsLocaux = utiles(await listerClients());
     alimLocales = utiles(await listerAlim());
     fournLocales = utiles(await listerFourn());
+    tachesLocales = utiles(await listerTaches());
   } finally {
     synchroEnCours = false;
     if (synchroARefaire) setTimeout(synchroniser, 0);
@@ -4027,6 +4223,7 @@ async function synchroniser() {
     afficherHistoriqueClients();   // jamais la fiche qu'elle remplit
     rafraichirAlim();              // ni le panier qu'elle remplit
     rafraichirFourn();
+    rafraichirMaJournee();
   }
   afficherEtat();
 }
