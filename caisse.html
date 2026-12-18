@@ -285,6 +285,43 @@
         </div>
       </div>
     </div>
+    <!-- 9. Les fournitures du bureau : achat et sortie -->
+    <div id="vue-fourn" class="cache">
+      <div class="colonnes">
+        <div>
+          <div class="carte">
+            <h2>Stock des fournitures du bureau</h2>
+            <div class="petit" id="fo-info"></div>
+            <div id="fo-stock"></div>
+          </div>
+        </div>
+        <div>
+          <div class="carte cache" id="fo-carte">
+            <div id="fo-formulaire"></div>
+            <div class="erreur" id="fo-message"></div>
+            <button id="fo-valider" class="cache" onclick="validerFourn()"></button>
+            <button class="secondaire" onclick="fournChoisie = null; sensFourn = null; dessinerFournitures(); dessinerFormulaireFourn();">Annuler</button>
+          </div>
+          <div class="carte cache" id="fo-confirmation" style="text-align:center;">
+            <div style="font-size:70px; color:#0D581A; line-height:1;">✓</div>
+            <p id="fo-confirmation-texte" style="font-size:18px; margin-top:10px;"></p>
+            <p id="fo-confirmation-consigne" style="margin-top:8px; font-weight:600;"></p>
+            <div class="petit" id="fo-confirmation-detail"></div>
+            <button onclick="fermerConfirmationFourn()">Terminer</button>
+          </div>
+          <div class="carte">
+            <h2>Aujourd'hui</h2>
+            <div id="fo-historique"></div>
+          </div>
+          <div class="carte">
+            <h2>Mouvements des 30 derniers jours</h2>
+            <p class="petit">Ce que Core a enregistré (au bureau et sur la tablette).</p>
+            <div id="fo-mouvements"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 8. L'alimentation : vente au comptant, Manodui, livraisons (et Mafle depuis Retraits) -->
     <div id="vue-alim" class="cache">
       <div class="colonnes">
@@ -423,7 +460,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.18-4";
+const VERSION_CAISSE = "2026.12.18-5";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -448,7 +485,7 @@ function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringif
 let db;
 function ouvrirBase() {
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open("imj_caisse", 7);
+    const requete = indexedDB.open("imj_caisse", 8);
     requete.onupgradeneeded = (e) => {
       const base = e.target.result;
       if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
@@ -458,6 +495,7 @@ function ouvrirBase() {
       if (!base.objectStoreNames.contains("journee")) base.createObjectStore("journee", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("clients")) base.createObjectStore("clients", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("alim")) base.createObjectStore("alim", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("fourn")) base.createObjectStore("fourn", { keyPath: "id_local" });
     };
     requete.onsuccess = (e) => { db = e.target.result; resolve(); };
     requete.onerror = () => reject(requete.error);
@@ -532,6 +570,9 @@ function listerClients() { return listerDansLOrdre("clients"); }
 function stockerAlim(ligne) { return ecrireDans("alim", m => m.put(ligne)); }
 function supprimerAlim(idLocal) { return ecrireDans("alim", m => m.delete(idLocal)); }
 function listerAlim() { return listerDansLOrdre("alim"); }
+function stockerFourn(ligne) { return ecrireDans("fourn", m => m.put(ligne)); }
+function supprimerFourn(idLocal) { return ecrireDans("fourn", m => m.delete(idLocal)); }
+function listerFourn() { return listerDansLOrdre("fourn"); }
 function listerDansLOrdre(magasin) {
   return new Promise((resolve) => {
     const requete = db.transaction(magasin, "readonly").objectStore(magasin).getAll();
@@ -818,6 +859,7 @@ async function rafraichirTout() {
   journeeLocales = utiles(await listerJournee());
   clientsLocaux = utiles(await listerClients());
   alimLocales = utiles(await listerAlim());
+  fournLocales = utiles(await listerFourn());
   afficherListe();
   afficherHistorique();
   if (agentChoisi) afficherDetail();
@@ -850,6 +892,7 @@ const MENU = [
   ]],
   ["Administration", [
     { cle: "caisse_manuelle", nom: "Fonds & Dépenses", image: "🏦", vue: "sortie", depense: true, titre: "Fonds & Dépenses" },
+    { cle: "fournitures", nom: "Fournitures", image: "📦", vue: "fourn" },
   ]],
 ];
 const PAGES = MENU.flatMap(groupe => groupe[1]);
@@ -869,7 +912,7 @@ function dessinerMenu() {
 function ouvrirPage(cle) {
   pageOuverte = PAGES.find(p => p.cle === cle);
   dessinerMenu();
-  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
   if (pageOuverte.vue === "retrait") {
     document.getElementById("ret-page").textContent = pageOuverte.titre;
     document.getElementById("ret-recherche").value = "";
@@ -899,6 +942,13 @@ function ouvrirPage(cle) {
     if (!modeAlim || modeAlim === "mafle" && !mafleRetrait) modeAlim = "vente";
     dessinerAlim();
     preparerRecusPasses("al");
+  } else if (pageOuverte.vue === "fourn") {
+    document.getElementById("fo-confirmation").className = "carte cache";
+    fournChoisie = null;
+    sensFourn = null;
+    dessinerFournitures();
+    dessinerFormulaireFourn();
+    afficherHistoriqueFourn();
   } else if (pageOuverte.vue === "journee") {
     document.getElementById("jour-confirmation").className = "carte cache";
     dessinerJournee(true);
@@ -1703,7 +1753,8 @@ function pasEncoreDansCore(le) {
   const somme = (cle, locales, valeur) => pasDansLaListe(cle, locales, le).filter(x => x.statut_import !== "erreur").reduce((s, x) => s + valeur(x), 0);
   return somme("etats_serveur", remisesLocales, r => r.montant) + somme("paiements_serveur", paiementsLocaux, p => p.montant)
     - somme("retraits_serveur", retraitsLocaux, r => r.total_paye) + somme("sorties_serveur", sortiesLocales, argentDeLaSortie)
-    + somme("clients_serveur", clientsLocaux, c => c.prix_paye) + somme("alim_serveur", alimLocales, argentAlim);
+    + somme("clients_serveur", clientsLocaux, c => c.prix_paye) + somme("alim_serveur", alimLocales, argentAlim)
+    + somme("fourn_serveur", fournLocales, argentFourn);
 }
 
 // Ce que l'operation change dans le tiroir : en plus ou en moins.
@@ -2207,7 +2258,7 @@ async function actualiserJournee() {
 // Envoye en dernier, et seulement quand tout le reste de la tablette est parti : Core range dans l'ordre.
 async function envoyerLaJournee() {
   if (!(await sessionValide())) return;
-  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim());
+  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn());
   if (autres.some(x => !x.envoye)) return;
   for (const ligne of await listerJournee()) {
     if (ligne.envoye) continue;
@@ -2257,7 +2308,7 @@ async function viderLaVieilleJournee() {
 }
 
 async function nombrePasEnvoyes() {
-  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim());
+  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn());
   return toutes.filter(x => !x.envoye).length;
 }
 
@@ -2542,6 +2593,208 @@ async function viderLesVieuxClients() {
   const limite = Date.now() - JOURS_RECUS_GARDES * 86400000;
   for (const c of await listerClients()) {
     if (c.envoye && Date.parse(c.fait_le) < limite) await supprimerClient(c.id_local);
+  }
+}
+
+// ======================= LES FOURNITURES DU BUREAU ==========================================
+// Comme la page Fournitures de Core (fournitures.py) : le stock, l'achat (le montant paye sort de la
+// caisse comme une depense « Fournitures de bureau »), la sortie (rien ne bouge en caisse). Core envoie
+// le stock et les mouvements des 30 derniers jours (fournitures_tablette.py) ; la tablette envoie ce
+// qu'elle fait dans caisse_fournitures_mobile.
+let fournLocales = [];
+let fournChoisie = null, sensFourn = null, fournEnCours = false;
+
+function listeFourn() { return lire("fourn_liste", null); }
+function argentFourn(f) { return f.nature === "achat" ? -f.montant : 0; }
+
+// Le stock de Core, plus ce que la tablette a fait et que Core n'a pas encore range.
+function stockFourn(id) {
+  const liste = listeFourn();
+  if (!liste) return 0;
+  const f = liste.infos.fournitures.find(x => x.id === id);
+  const enAttente = pasDansLaListe("fourn_serveur", fournLocales, Date.parse(liste.updated_at) || 0).filter(x => x.fourniture_id === id && x.statut_import !== "erreur");
+  return (f ? f.stock : 0) + enAttente.reduce((s, x) => s + (x.nature === "achat" ? x.quantite : -x.quantite), 0);
+}
+
+function nombreDuChamp(id) {
+  const champ = document.getElementById(id), texte = champ ? champ.value.replace(/[^0-9]/g, "") : "";
+  return texte ? parseInt(texte, 10) : 0;
+}
+
+function dessinerFournitures() {
+  const liste = listeFourn(), zone = document.getElementById("fo-stock");
+  document.getElementById("fo-info").textContent = liste ? `Liste de Core du ${FORMAT_JOUR_COURT.format(new Date(liste.updated_at))} à ${heureLisible(new Date(liste.updated_at))}.` : "";
+  if (!liste) {
+    zone.innerHTML = `<p class="petit">La liste des fournitures n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL des fournitures doit avoir été lancé).</p>`;
+    document.getElementById("fo-mouvements").innerHTML = "";
+    return;
+  }
+  const bas = liste.infos.fournitures.filter(f => stockFourn(f.id) <= f.seuil);
+  zone.innerHTML = (bas.length ? `<p class="erreur">${bas.length} fourniture(s) en stock bas, en rouge : à racheter.</p>` : "")
+    + "<table>" + liste.infos.fournitures.map(f => {
+      const stock = stockFourn(f.id), estBas = stock <= f.seuil;
+      return `<tr${f.id === fournChoisie ? ' style="background:#EAF1FC;"' : ""}><td${estBas ? ' style="color:#B42318; font-weight:700;"' : ""}>${echapper(f.nom)}<div class="petit" style="margin:0;">${estBas ? "STOCK BAS : à racheter · " : ""}seuil ${f.seuil}</div></td>
+        <td class="montant">${stock} ${echapper(f.unite)}<button class="secondaire" style="display:block; width:auto; margin:6px 0 0 auto; padding:8px 14px; font-size:15px;" onclick="choisirFourniture(${f.id})">Choisir</button></td></tr>`;
+    }).join("") + "</table>";
+  const mouvements = liste.infos.mouvements;
+  document.getElementById("fo-mouvements").innerHTML = mouvements.length
+    ? "<table>" + mouvements.map(m => `<tr><td>${FORMAT_JOUR_COURT.format(new Date(m.date + "T12:00:00"))} — ${echapper(m.fourniture)}<div class="petit" style="margin:0;">${m.sens === "entree" ? "Achat" : "Sortie"}${m.motif ? ` · ${echapper(m.motif)}` : ""} · ${echapper(m.par)}</div></td>
+        <td class="montant">${m.sens === "entree" ? "+" : "−"}${m.quantite}${m.montant ? `<div class="petit" style="margin:0;">${francs(m.montant)}</div>` : ""}</td></tr>`).join("") + "</table>"
+    : `<p class="petit">Aucun mouvement ces 30 derniers jours.</p>`;
+}
+
+function choisirFourniture(id) {
+  fournChoisie = id;
+  sensFourn = null;
+  dessinerFournitures();
+  dessinerFormulaireFourn();
+  montrerFiche("fo-carte");
+}
+
+function choisirSensFourn(sens) {
+  sensFourn = sens;
+  dessinerFormulaireFourn();
+}
+
+function dessinerFormulaireFourn() {
+  const liste = listeFourn(), zone = document.getElementById("fo-formulaire"), carte = document.getElementById("fo-carte");
+  const f = liste && liste.infos.fournitures.find(x => x.id === fournChoisie);
+  document.getElementById("fo-confirmation").className = "carte cache";
+  if (!f) { carte.className = "carte cache"; return; }
+  carte.className = "carte";
+  let html = `<h2>${echapper(f.nom)}</h2><p>En stock : <b>${stockFourn(f.id)} ${echapper(f.unite)}</b></p>
+    <button class="${sensFourn === "achat" ? "" : "secondaire"}" onclick="choisirSensFourn('achat')">Achat</button>
+    <button class="${sensFourn === "sortie" ? "" : "secondaire"}" onclick="choisirSensFourn('sortie')">Sortie</button>`;
+  if (sensFourn === "achat") {
+    html += `<p class="petit">Le stock monte. Le montant payé sort de la caisse comme une dépense « Fournitures de bureau ». Tape 0 si rien n'a été payé à la caisse.</p>
+      <label for="fo-quantite" style="display:block; margin-top:12px; font-weight:600;">Quantité achetée</label><input id="fo-quantite" type="text" inputmode="numeric" autocomplete="off" oninput="majFourn()">
+      <label for="fo-montant" style="display:block; margin-top:12px; font-weight:600;">Montant payé en tout à la caisse (F)</label><input id="fo-montant" type="text" inputmode="numeric" autocomplete="off" oninput="majFourn()">
+      <label for="fo-motif" style="display:block; margin-top:12px; font-weight:600;">Où, facture (facultatif)</label><input id="fo-motif" autocomplete="off">`;
+  } else if (sensFourn === "sortie") {
+    html += `<p class="petit">Ce qui est pris dans le stock pour le travail. Rien ne bouge en caisse.</p>
+      <label for="fo-quantite" style="display:block; margin-top:12px; font-weight:600;">Quantité sortie</label><input id="fo-quantite" type="text" inputmode="numeric" autocomplete="off" oninput="majFourn()">
+      <label for="fo-motif" style="display:block; margin-top:12px; font-weight:600;">Pour qui, pour quoi (ex : AG002, caisse)</label><input id="fo-motif" autocomplete="off" oninput="majFourn()">`;
+  }
+  zone.innerHTML = html;
+  majFourn();
+}
+
+function majFourn() {
+  const bouton = document.getElementById("fo-valider"), message = document.getElementById("fo-message");
+  message.textContent = "";
+  if (!sensFourn) { bouton.className = "cache"; return; }
+  bouton.className = "";
+  const quantite = nombreDuChamp("fo-quantite"), montant = sensFourn === "achat" ? nombreDuChamp("fo-montant") : 0;
+  const montantTape = sensFourn === "achat" && document.getElementById("fo-montant").value.trim() !== "";
+  if (sensFourn === "sortie" && quantite > stockFourn(fournChoisie)) message.textContent = `Stock insuffisant : il en reste ${stockFourn(fournChoisie)}.`;
+  if (montant > caisseSelonCore()) message.textContent = "Selon Core, il n'y a pas assez d'argent dans la caisse. Ne paie pas : appelle la directrice.";
+  bouton.textContent = sensFourn === "achat" ? (montant ? `Enregistrer l'achat et payer ${francs(montant)}` : "Enregistrer l'achat (rien payé à la caisse)") : "Enregistrer la sortie";
+  bouton.disabled = !quantite || (sensFourn === "achat" && !montantTape) || !!message.textContent;
+}
+
+async function validerFourn() {
+  if (fournEnCours || document.getElementById("fo-valider").disabled) return;
+  const liste = listeFourn(), f = liste.infos.fournitures.find(x => x.id === fournChoisie);
+  const quantite = nombreDuChamp("fo-quantite"), montant = sensFourn === "achat" ? nombreDuChamp("fo-montant") : 0;
+  if (montant && refusJourneeFermee()) return;
+  const motif = document.getElementById("fo-motif").value.replace(/\s+/g, " ").trim();
+  const phrase = sensFourn === "achat" ? `Achat de ${quantite} ${f.unite} de « ${f.nom} »${montant ? `, ${francs(montant)} payés à la caisse` : ""}` : `Sortie de ${quantite} ${f.unite} de « ${f.nom} »`;
+  if (!confirm(`${phrase} ?`)) return;
+  fournEnCours = true;
+  try {
+    const ligne = { id_local: genererUUID(), nature: sensFourn, fourniture_id: f.id, nom: f.nom, unite: f.unite, quantite, montant, motif, fait_le: new Date().toISOString(), envoye: false };
+    await stockerFourn(ligne);            // garde dans la tablette AVANT tout envoi
+    fournLocales = utiles(await listerFourn());
+    document.getElementById("fo-carte").className = "carte cache";
+    document.getElementById("fo-confirmation").className = "carte";
+    document.getElementById("fo-confirmation-texte").textContent = `${phrase}.`;
+    document.getElementById("fo-confirmation-consigne").textContent = montant ? "Garde la facture ou le ticket avec les papiers de la caisse." : "";
+    document.getElementById("fo-confirmation-detail").textContent = "Enregistré sur la tablette, envoi à Core en cours…";
+    fournChoisie = null;
+    sensFourn = null;
+    dessinerFournitures();
+    afficherHistoriqueFourn();
+    montrerFiche("fo-confirmation");
+    await synchroniser();
+    const apres = (await listerFourn()).find(x => x.id_local === ligne.id_local);
+    document.getElementById("fo-confirmation-detail").textContent = apres && apres.envoye
+      ? "Envoyé. Core l'enregistre dès que l'ordinateur du bureau est allumé et connecté."
+      : "Pas d'Internet pour le moment : c'est gardé ici et partira tout seul.";
+  } finally {
+    fournEnCours = false;
+  }
+}
+
+function fermerConfirmationFourn() { document.getElementById("fo-confirmation").className = "carte cache"; }
+
+function afficherHistoriqueFourn() {
+  const zone = document.getElementById("fo-historique");
+  if (!zone) return;
+  const aujourdHui = jourDuBureau(new Date()), serveur = lire("fourn_serveur", []);
+  const parId = Object.fromEntries(serveur.map(s => [s.id_local, s]));
+  const etat = (s, local) => s ? ({ importe: "importe", erreur: "erreur" }[s.statut_import] || "envoye") : (local.envoye ? "envoye" : "local");
+  const noms = Object.fromEntries(((listeFourn() || { infos: { fournitures: [] } }).infos.fournitures).map(f => [f.id, f.nom]));
+  const lignes = fournLocales.map(f => { const s = parId[f.id_local]; return { ...f, quand: Date.parse(f.fait_le), etat: etat(s, f), erreur: s ? s.erreur_import : null }; })
+    .concat(serveur.filter(s => !fournLocales.some(f => f.id_local === s.id_local)).map(s => ({ ...s, nom: noms[s.fourniture_id] || "", quand: Date.parse(s.recu_le), etat: etat(s, s), erreur: s.erreur_import })))
+    .filter(l => jourDuBureau(new Date(l.quand)) === aujourdHui).sort((a, b) => b.quand - a.quand);
+  zone.innerHTML = lignes.length
+    ? "<table>" + lignes.map(l => `<tr><td>${heureLisible(new Date(l.quand))} — ${l.nature === "achat" ? "Achat" : "Sortie"} : ${l.quantite} × ${echapper(l.nom)}${l.motif ? `<div class="petit" style="margin:0;">${echapper(l.motif)}</div>` : ""}
+        <div class="petit" style="margin:0;">${etatDeLaRemise(l)}</div></td><td class="montant">${l.montant ? francs(l.montant) : ""}</td></tr>`).join("") + "</table>"
+    : `<p class="petit">Rien en fournitures aujourd'hui sur cette tablette.</p>`;
+}
+
+function rafraichirFourn() {
+  afficherHistoriqueFourn();
+  if (pageOuverte.vue !== "fourn") return;
+  dessinerFournitures();                       // le stock seulement : jamais le formulaire qu'elle remplit
+  if (fournChoisie !== null && !sensFourn) dessinerFormulaireFourn();
+}
+
+async function envoyerLesFourn() {
+  if (!(await sessionValide())) return;
+  for (const f of await listerFourn()) {
+    if (f.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_fournitures_mobile`, {
+        method: "POST", headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({ id_local: f.id_local, nature: f.nature, fourniture_id: f.fourniture_id, quantite: f.quantite, montant: f.montant, motif: f.motif || null, fait_le: f.fait_le }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) {
+        f.envoye = true;
+        await stockerFourn(f);
+      } else {
+        if ([401, 403].includes(reponse.status)) sessionARefaire = true;
+        return;                                   // l'ordre compte : la suivante attend son tour
+      }
+    } catch (erreur) {
+      enLigne = false;
+      return;
+    }
+  }
+}
+
+async function telechargerFourn() {
+  if (!(await sessionValide())) return;
+  try {
+    const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_fournitures_liste_mobile?select=*`, { headers: enTetes() }, 15000);
+    enLigne = true;
+    if (!liste.ok) return;                        // le SQL n'est pas encore lance
+    const lignes = await liste.json();
+    if (Array.isArray(lignes) && lignes[0]) ecrire("fourn_liste", lignes[0]);
+    const etats = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_fournitures_mobile?select=id_local,nature,fourniture_id,quantite,montant,motif,fait_le,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (!etats.ok) return;
+    const operations = await etats.json();
+    if (Array.isArray(operations)) ecrire("fourn_serveur", operations);
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+async function viderLesVieillesFourn() {
+  const limite = Date.now() - JOURS_GARDES * 86400000;
+  for (const f of await listerFourn()) {
+    if (f.envoye && Date.parse(f.fait_le) < limite) await supprimerFourn(f.id_local);
   }
 }
 
@@ -3637,6 +3890,7 @@ async function synchroniser() {
     await envoyerLesPaiements();
     await envoyerLesSorties();
     await envoyerLesAlim();            // apres les retraits : un Maƒle se rattache a son retrait
+    await envoyerLesFourn();
     await envoyerLaJournee();          // en dernier : seulement quand tout le reste est parti
     await telechargerAgents();
     await telechargerEtatsDesRemises();
@@ -3647,6 +3901,7 @@ async function synchroniser() {
     await telechargerJournee();
     await telechargerClients();
     await telechargerAlim();
+    await telechargerFourn();
     await viderLesVieillesRemises();
     await viderLesVieuxRetraits();
     await viderLesVieuxPaiements();
@@ -3654,6 +3909,7 @@ async function synchroniser() {
     await viderLaVieilleJournee();
     await viderLesVieuxClients();
     await viderLesVieuxAlim();
+    await viderLesVieillesFourn();
     remisesLocales = utiles(await listerRemises());
     retraitsLocaux = utiles(await listerRetraits());
     paiementsLocaux = utiles(await listerPaiements());
@@ -3661,6 +3917,7 @@ async function synchroniser() {
     journeeLocales = utiles(await listerJournee());
     clientsLocaux = utiles(await listerClients());
     alimLocales = utiles(await listerAlim());
+    fournLocales = utiles(await listerFourn());
   } finally {
     synchroEnCours = false;
     if (synchroARefaire) setTimeout(synchroniser, 0);
@@ -3679,6 +3936,7 @@ async function synchroniser() {
     dessinerJournee(false);   // le resume et l'etat seulement : pas les billets qu'elle compte
     afficherHistoriqueClients();   // jamais la fiche qu'elle remplit
     rafraichirAlim();              // ni le panier qu'elle remplit
+    rafraichirFourn();
   }
   afficherEtat();
 }
