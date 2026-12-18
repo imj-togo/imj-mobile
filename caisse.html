@@ -178,6 +178,13 @@
             <button id="recus-du-jour" class="cache" onclick="partagerRecusDuJour()">Envoyer tous les reçus du jour à l'imprimeur</button>
             <div class="erreur" id="recus-message"></div>
           </div>
+          <div class="carte">
+            <h2>Reçus des jours passés</h2>
+            <p class="petit">La tablette garde les reçus un an (et chaque reçu est aussi dans « Téléchargements »). Choisis le jour, ou tape le numéro du carnet ou le nom.</p>
+            <input type="date" id="ret-passe-jour" onchange="afficherRecusPasses('ret')">
+            <input type="text" id="ret-passe-cherche" placeholder="Numéro du carnet ou nom du client" autocomplete="off" oninput="afficherRecusPasses('ret')">
+            <div id="ret-passe-liste"></div>
+          </div>
         </div>
         <div>
           <div class="carte cache" id="ret-carte">
@@ -290,6 +297,13 @@
             <h2>Clients inscrits aujourd'hui</h2>
             <div id="cl-historique"></div>
           </div>
+          <div class="carte">
+            <h2>Reçus des jours passés</h2>
+            <p class="petit">La tablette garde les reçus un an (et chaque reçu est aussi dans « Téléchargements »). Choisis le jour, ou tape le numéro du carnet ou le nom.</p>
+            <input type="date" id="cl-passe-jour" onchange="afficherRecusPasses('cl')">
+            <input type="text" id="cl-passe-cherche" placeholder="Numéro du carnet ou nom du client" autocomplete="off" oninput="afficherRecusPasses('cl')">
+            <div id="cl-passe-liste"></div>
+          </div>
         </div>
         <div>
           <div class="carte" id="cl-carte">
@@ -362,7 +376,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.18-1";
+const VERSION_CAISSE = "2026.12.18-3";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -371,6 +385,7 @@ const MONTANT_MAXIMUM = 20000000;
 const LISTE_ANCIENNE_MS = 3 * 60 * 60 * 1000;      // au-dela, Core n'a rien envoye depuis un moment
 const LISTE_TRES_ANCIENNE_MS = 24 * 60 * 60 * 1000;
 const JOURS_GARDES = 40;
+const JOURS_RECUS_GARDES = 366;     // une operation avec un recu reste un an : la caissiere peut le refaire
 
 // ---- Petite memoire de la tablette ---------------------------------------------
 function lire(cle, defaut) {
@@ -809,6 +824,7 @@ function ouvrirPage(cle) {
     fermerRetrait();
     chercherCarnet();
     rafraichirRetraits();
+    preparerRecusPasses("ret");
   } else if (pageOuverte.vue === "paie") {
     document.getElementById("paie-page").textContent = pageOuverte.titre;
     document.getElementById("paie-recherche").value = "";
@@ -824,6 +840,7 @@ function ouvrirPage(cle) {
   } else if (pageOuverte.vue === "client") {
     document.getElementById("cl-confirmation").className = "carte cache";
     dessinerFicheClient();
+    preparerRecusPasses("cl");
   } else if (pageOuverte.vue === "journee") {
     document.getElementById("jour-confirmation").className = "carte cache";
     dessinerJournee(true);
@@ -1202,7 +1219,7 @@ async function payerRetrait(carnet, explication) {
     document.getElementById("ret-confirmation").className = "carte";
     document.getElementById("ret-confirmation-texte").textContent = `${francs(retrait.total_paye)} payés à ${carnet.nom_client}.`;
     document.getElementById("ret-confirmation-detail").textContent = "Enregistré sur la tablette, envoi à Core en cours…";
-    preparerRecu(retrait);
+    preparerRecu(retrait, true);
     carnetChoisi = null;
     verifie = null;
     document.getElementById("ret-recherche").value = "";
@@ -2335,7 +2352,7 @@ async function validerClient() {
     document.getElementById("cl-confirmation-consigne").textContent = "Donne-lui un carnet " + nomCarnet + ". Son numéro arrive de Core dans quelques minutes (liste « Clients inscrits aujourd'hui ») : écris-le sur le carnet.";
     const detail = document.getElementById("cl-confirmation-detail");
     detail.textContent = "Enregistré sur la tablette, envoi à Core en cours…";
-    preparerRecuVente(recuDeVente(ligne));
+    preparerRecuVente(recuDeVente(ligne), true);
     montrerFiche("cl-confirmation");
     while (synchroEnCours) await new Promise(r => setTimeout(r, 300));
     await synchroniser();
@@ -2359,19 +2376,21 @@ function recuDeVente(c) {
   return { id_local: c.id_local, fait_le: c.fait_le, nom_client: `${c.nom} ${c.prenom || ""}`.trim(), numero_carnet: serveur ? serveur.numero_carnet_assigne : null, total_paye: c.prix_paye, recu: c.recu };
 }
 
-async function preparerRecuVente(r) {
+async function preparerRecuVente(r, nouveau = false) {
   recuVenteOuvert = r;
   fichierRecuVente = null;
   document.getElementById("cl-recu-message").textContent = "";
   dessinerApercu(r, "cl-recu-image");
-  const fichier = await pdfDesRecus([r], `recu_IMJ_vente_carnet_${r.numero_carnet || r.nom_client.replace(/\W+/g, "_")}.pdf`);
+  const fichier = await pdfDesRecus([r], `recu_IMJ_vente_carnet_${r.numero_carnet || r.nom_client.replace(/\W+/g, "_")}_${jourDuBureau(new Date(r.fait_le))}.pdf`);
   if (recuVenteOuvert === r) fichierRecuVente = fichier;
+  if (nouveau) garderDansLaTablette(fichier);
 }
 
 function partagerRecuVente() { return partagerFichier(fichierRecuVente, "cl-recu-message"); }
 
-function revoirRecuVente(idLocal) {
-  const c = clientsLocaux.find(x => x.id_local === idLocal);
+function revoirRecuVente(idLocal) { montrerRecuVente(clientsLocaux.find(x => x.id_local === idLocal)); }
+
+function montrerRecuVente(c) {
   if (!c || !c.recu) return;
   document.getElementById("cl-carte").className = "carte cache";
   document.getElementById("cl-confirmation").className = "carte";
@@ -2461,7 +2480,7 @@ async function telechargerClients() {
 }
 
 async function viderLesVieuxClients() {
-  const limite = Date.now() - JOURS_GARDES * 86400000;
+  const limite = Date.now() - JOURS_RECUS_GARDES * 86400000;
   for (const c of await listerClients()) {
     if (c.envoye && Date.parse(c.fait_le) < limite) await supprimerClient(c.id_local);
   }
@@ -2640,13 +2659,31 @@ function demanderNomCaissiere() {
 }
 
 // Le PDF est fait d'avance : le partage doit partir tout de suite quand elle touche le bouton.
-async function preparerRecu(r) {
+// nouveau : le recu vient d'etre fait (pas revu) ; il est aussi enregistre dans les Telechargements.
+async function preparerRecu(r, nouveau = false) {
   recuOuvert = r;
   fichierRecu = null;
   document.getElementById("recu-message").textContent = "";
   dessinerApercu(r);
-  const fichier = await pdfDesRecus([r], `recu_IMJ_carnet_${r.numero_carnet}.pdf`);
+  const fichier = await pdfDesRecus([r], `recu_IMJ_carnet_${r.numero_carnet}_${jourDuBureau(new Date(r.fait_le))}.pdf`);
   if (recuOuvert === r) fichierRecu = fichier;
+  if (nouveau) garderDansLaTablette(fichier);
+}
+
+// Le PDF du recu dans le dossier « Telechargements » de la tablette (appli « Fichiers »), comme
+// Core le range dans son dossier des recus. Une page internet ne peut pas choisir un autre dossier.
+function garderDansLaTablette(fichier) {
+  try {
+    const lien = document.createElement("a");
+    lien.href = URL.createObjectURL(fichier);
+    lien.download = fichier.name;
+    document.body.appendChild(lien);
+    lien.click();
+    lien.remove();
+    setTimeout(() => URL.revokeObjectURL(lien.href), 60000);
+  } catch (erreur) {
+    // le recu reste dans « Recus des jours passes »
+  }
 }
 
 function recusDuJour() {
@@ -2688,8 +2725,9 @@ async function partagerFichier(fichier, idMessage) {
 function partagerRecu() { return partagerFichier(fichierRecu, "recu-message"); }
 function partagerRecusDuJour() { return partagerFichier(fichierDuJour, "recus-message"); }
 
-function revoirRecu(idLocal) {
-  const r = retraitsLocaux.find(x => x.id_local === idLocal);
+function revoirRecu(idLocal) { montrerRecuRetrait(retraitsLocaux.find(x => x.id_local === idLocal)); }
+
+function montrerRecuRetrait(r) {
   if (!r || !r.recu) return;
   fermerRetrait();
   document.getElementById("ret-confirmation").className = "carte";
@@ -2708,6 +2746,54 @@ function fermerConfirmationRetrait() {
 function rafraichirRetraits() {
   afficherHistoriqueRetraits();
   if (carnetChoisi !== null) afficherCarnet();
+}
+
+
+// ---- Les recus des jours passes ------------------------------------------------------------
+// La tablette garde chaque operation avec un recu un an (JOURS_RECUS_GARDES), avec ce qu'il faut pour le refaire.
+// La liste du jour n'en montre qu'un jour : ici, la caissiere retrouve un recu d'un autre jour
+// (par le jour, ou par le numero du carnet ou le nom) et le renvoie a l'imprimeur.
+function preparerRecusPasses(quoi) {
+  const jour = document.getElementById(`${quoi}-passe-jour`);
+  const aujourdHui = jourDuBureau(new Date());
+  jour.max = aujourdHui;
+  if (!jour.value) jour.value = jourDuBureau(new Date(Date.now() - 86400000));
+  afficherRecusPasses(quoi);
+}
+
+async function recusPasses(quoi) {
+  if (quoi === "ret") {
+    return (await listerRetraits()).filter(r => r.recu).map(r => ({ objet: r, quand: r.fait_le, carnet: r.numero_carnet, nom: r.nom_client, montant: r.total_paye, quoi: r.recu.bloque ? "carnet bloqué" : "retrait" }));
+  }
+  const numeros = Object.fromEntries(lire("clients_serveur", []).map(s => [s.id_local, s.numero_carnet_assigne]));
+  return (await listerClients()).filter(c => c.recu).map(c => ({ objet: c, quand: c.fait_le, carnet: numeros[c.id_local] || null, nom: `${c.nom} ${c.prenom || ""}`.trim(), montant: c.prix_paye, quoi: "vente de carnet" }));
+}
+
+let recusPassesAffiches = { ret: [], cl: [] };
+
+async function afficherRecusPasses(quoi) {
+  const zone = document.getElementById(`${quoi}-passe-liste`);
+  if (!zone) return;
+  const aujourdHui = jourDuBureau(new Date());
+  const jour = document.getElementById(`${quoi}-passe-jour`).value;
+  const cherche = document.getElementById(`${quoi}-passe-cherche`).value.replace(/\s+/g, " ").trim().toLowerCase();
+  let lignes = (await recusPasses(quoi)).filter(l => jourDuBureau(new Date(l.quand)) !== aujourdHui);
+  lignes = cherche
+    ? lignes.filter(l => String(l.carnet || "").includes(cherche) || String(l.nom || "").toLowerCase().includes(cherche))
+    : lignes.filter(l => jourDuBureau(new Date(l.quand)) === jour);
+  lignes.sort((a, b) => b.quand.localeCompare(a.quand));
+  recusPassesAffiches[quoi] = lignes.map(l => l.objet);
+  if (!lignes.length) {
+    zone.innerHTML = `<p class="petit">${cherche ? "Aucun reçu trouvé les jours passés." : "Aucun reçu ce jour-là sur cette tablette."}</p>`;
+    return;
+  }
+  zone.innerHTML = "<table>" + lignes.map((l, i) => `<tr><td>${FORMAT_JOUR_COURT.format(new Date(l.quand))} à ${heureLisible(new Date(l.quand))} — ${l.carnet ? `carnet ${echapper(l.carnet)} ` : ""}(${echapper(l.nom)})<div class="petit" style="margin:0;">${echapper(l.quoi)}</div></td>
+    <td class="montant">${francs(l.montant)}<button class="secondaire" style="display:block; width:auto; margin:6px 0 0 auto; padding:8px 14px; font-size:15px;" onclick="revoirRecuPasse('${quoi}', ${i})">Reçu</button></td></tr>`).join("") + "</table>";
+}
+
+function revoirRecuPasse(quoi, i) {
+  const objet = recusPassesAffiches[quoi][i];
+  if (quoi === "ret") montrerRecuRetrait(objet); else montrerRecuVente(objet);
 }
 
 function afficherHistoriqueRetraits() {
@@ -3006,9 +3092,9 @@ async function telechargerEtatsDesRetraits() {
 }
 
 async function viderLesVieuxRetraits() {
-  const limite = Date.now() - JOURS_GARDES * 86400000;
+  const limite = Date.now() - JOURS_GARDES * 86400000, limiteRecu = Date.now() - JOURS_RECUS_GARDES * 86400000;
   for (const retrait of await listerRetraits()) {
-    if (retrait.envoye && Date.parse(retrait.fait_le) < limite) await supprimerRetrait(retrait.id_local);
+    if (retrait.envoye && Date.parse(retrait.fait_le) < (retrait.recu ? limiteRecu : limite)) await supprimerRetrait(retrait.id_local);
   }
 }
 
