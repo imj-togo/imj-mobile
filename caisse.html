@@ -277,6 +277,41 @@
         </div>
       </div>
     </div>
+    <!-- 7. Un nouveau client au bureau (Vente de carnet) -->
+    <div id="vue-client" class="cache">
+      <div class="colonnes">
+        <div>
+          <div class="carte">
+            <h2>Vente de carnet — nouveau client</h2>
+            <p class="petit">Pour un client qui n'a encore aucun carnet chez IMJ. Un client qui a fini ses pages : page « Carnets ».</p>
+            <div class="petit" id="cl-info"></div>
+          </div>
+          <div class="carte">
+            <h2>Clients inscrits aujourd'hui</h2>
+            <div id="cl-historique"></div>
+          </div>
+        </div>
+        <div>
+          <div class="carte" id="cl-carte">
+            <div id="cl-formulaire"></div>
+            <div class="erreur" id="cl-message"></div>
+            <button id="cl-valider" class="cache" onclick="validerClient()"></button>
+          </div>
+          <div class="carte cache" id="cl-confirmation" style="text-align:center;">
+            <div style="font-size:70px; color:#0D581A; line-height:1;">✓</div>
+            <p id="cl-confirmation-texte" style="font-size:18px; margin-top:10px;"></p>
+            <p id="cl-confirmation-consigne" style="margin-top:8px; font-weight:600;"></p>
+            <div class="petit" id="cl-confirmation-detail"></div>
+            <canvas id="cl-recu-image" style="width:100%; max-width:380px; border:1px solid #C9D2DE; border-radius:8px; margin-top:14px;"></canvas>
+            <button onclick="partagerRecuVente()" style="background:#0D581A;">Envoyer le reçu à l'imprimeur (WhatsApp)</button>
+            <p class="petit">Le même reçu que dans Core : une feuille A4, copie client et copie IMJ.</p>
+            <div class="erreur" id="cl-recu-message"></div>
+            <button onclick="nouvelleFicheClient()">Inscrire un autre client</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 6. La caisse du matin et la fermeture du soir (Cloture de journee) -->
     <div id="vue-journee" class="cache">
       <div class="colonnes">
@@ -327,7 +362,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.17-1";
+const VERSION_CAISSE = "2026.12.17-2";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -351,7 +386,7 @@ function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringif
 let db;
 function ouvrirBase() {
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open("imj_caisse", 5);
+    const requete = indexedDB.open("imj_caisse", 6);
     requete.onupgradeneeded = (e) => {
       const base = e.target.result;
       if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
@@ -359,6 +394,7 @@ function ouvrirBase() {
       if (!base.objectStoreNames.contains("paiements")) base.createObjectStore("paiements", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("sorties")) base.createObjectStore("sorties", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("journee")) base.createObjectStore("journee", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("clients")) base.createObjectStore("clients", { keyPath: "id_local" });
     };
     requete.onsuccess = (e) => { db = e.target.result; resolve(); };
     requete.onerror = () => reject(requete.error);
@@ -427,6 +463,9 @@ function listerSorties() { return listerDansLOrdre("sorties"); }
 function stockerJournee(ligne) { return ecrireDans("journee", m => m.put(ligne)); }
 function supprimerJournee(idLocal) { return ecrireDans("journee", m => m.delete(idLocal)); }
 function listerJournee() { return listerDansLOrdre("journee"); }
+function stockerClient(ligne) { return ecrireDans("clients", m => m.put(ligne)); }
+function supprimerClient(idLocal) { return ecrireDans("clients", m => m.delete(idLocal)); }
+function listerClients() { return listerDansLOrdre("clients"); }
 function listerDansLOrdre(magasin) {
   return new Promise((resolve) => {
     const requete = db.transaction(magasin, "readonly").objectStore(magasin).getAll();
@@ -711,6 +750,7 @@ async function rafraichirTout() {
   paiementsLocaux = utiles(await listerPaiements());
   sortiesLocales = utiles(await listerSorties());
   journeeLocales = utiles(await listerJournee());
+  clientsLocaux = utiles(await listerClients());
   afficherListe();
   afficherHistorique();
   if (agentChoisi) afficherDetail();
@@ -718,6 +758,7 @@ async function rafraichirTout() {
   rafraichirPaiements();
   rafraichirSorties();
   dessinerJournee(false);
+  afficherHistoriqueClients();
 }
 
 // Le menu de la caissiere, range comme dans Core (GROUPES_MENU et LIBELLES_PAGES de app_gui.py).
@@ -726,6 +767,7 @@ const MENU = [
   ["Quotidien", [
     { cle: "fiches", nom: "Saisir une fiche", image: "📝", vue: "paie", nature: "mise", titre: "Saisir une fiche — le client paie ses mises" },
     { cle: "retraits", nom: "Retraits", image: "💵", vue: "retrait", titre: "Retraits — carnet ordinaire" },
+    { cle: "vente_carnet", nom: "Vente de carnet", image: "🛍️", vue: "client" },
     { cle: "cloture_journee", nom: "Clôture de journée", image: "🔐", vue: "journee" },
   ]],
   ["Clients & Carnets", [
@@ -759,7 +801,7 @@ function dessinerMenu() {
 function ouvrirPage(cle) {
   pageOuverte = PAGES.find(p => p.cle === cle);
   dessinerMenu();
-  for (const vue of ["remise", "retrait", "paie", "sortie", "journee"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
   if (pageOuverte.vue === "retrait") {
     document.getElementById("ret-page").textContent = pageOuverte.titre;
     document.getElementById("ret-recherche").value = "";
@@ -779,6 +821,9 @@ function ouvrirPage(cle) {
     document.getElementById("sortie-jour").textContent = pageOuverte.depense ? "Dépenses d'aujourd'hui" : "Crédits d'aujourd'hui";
     document.getElementById("sortie-confirmation").className = "carte cache";
     fermerSortie();
+  } else if (pageOuverte.vue === "client") {
+    document.getElementById("cl-confirmation").className = "carte cache";
+    dessinerFicheClient();
   } else if (pageOuverte.vue === "journee") {
     document.getElementById("jour-confirmation").className = "carte cache";
     dessinerJournee(true);
@@ -1581,7 +1626,8 @@ function caisseSelonCore() {
 function pasEncoreDansCore(le) {
   const somme = (cle, locales, valeur) => pasDansLaListe(cle, locales, le).filter(x => x.statut_import !== "erreur").reduce((s, x) => s + valeur(x), 0);
   return somme("etats_serveur", remisesLocales, r => r.montant) + somme("paiements_serveur", paiementsLocaux, p => p.montant)
-    - somme("retraits_serveur", retraitsLocaux, r => r.total_paye) + somme("sorties_serveur", sortiesLocales, argentDeLaSortie);
+    - somme("retraits_serveur", retraitsLocaux, r => r.total_paye) + somme("sorties_serveur", sortiesLocales, argentDeLaSortie)
+    + somme("clients_serveur", clientsLocaux, c => c.prix_paye);
 }
 
 // Ce que l'operation change dans le tiroir : en plus ou en moins.
@@ -2085,7 +2131,7 @@ async function actualiserJournee() {
 // Envoye en dernier, et seulement quand tout le reste de la tablette est parti : Core range dans l'ordre.
 async function envoyerLaJournee() {
   if (!(await sessionValide())) return;
-  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties());
+  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients());
   if (autres.some(x => !x.envoye)) return;
   for (const ligne of await listerJournee()) {
     if (ligne.envoye) continue;
@@ -2135,8 +2181,290 @@ async function viderLaVieilleJournee() {
 }
 
 async function nombrePasEnvoyes() {
-  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee());
+  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients());
   return toutes.filter(x => !x.envoye).length;
+}
+
+
+// ======================= UN NOUVEAU CLIENT AU BUREAU (Vente de carnet) =========================
+// Comme la fiche « Clients » de Core, cote ordinateur clients_tablette.py. La caissiere remplit la fiche,
+// encaisse le prix du carnet, et imprime le recu. Core inscrit le client (client + carnet + premiere page)
+// et donne le numero du carnet, qui revient ici : elle l'ecrit sur le carnet papier.
+let clientsLocaux = [];
+let clientEnCours = false;
+let photoNouveauClient = null;
+let recuVenteOuvert = null, fichierRecuVente = null;
+const PHOTO_CLIENT_COTE = 1000, PHOTO_CLIENT_QUALITE = 0.75;
+const PIECES_PAR_DEFAUT = ["CNI", "Carte electeur", "Permis", "Passeport", "Photo + Acte de naissance"];
+
+function listeClients() { return lire("clients_liste", null); }
+function telephoneSimple(t) { return String(t || "").replace(/\s+/g, " ").trim(); }
+function prixDuCarnet(categorie, type) { const l = listeClients(); return l ? l.infos.prix[`${categorie}_${type}`] : null; }
+
+// Les telephones deja connus : ceux de Core, et ceux inscrits ici que Core n'a pas encore ranges.
+function telephoneDejaConnu(tel) {
+  const l = listeClients(), cherche = telephoneSimple(tel).replace(/\s/g, "");
+  const connus = (l ? l.infos.telephones : []).concat(clientsLocaux.map(c => c.telephone), lire("clients_serveur", []).filter(c => c.statut_import !== "erreur").map(c => c.telephone));
+  return connus.some(x => telephoneSimple(x).replace(/\s/g, "") === cherche);
+}
+
+function champClient(id, etiquette, attributs = "") {
+  return `<label for="${id}" style="display:block; margin-top:12px; font-weight:600;">${etiquette}</label><input id="${id}" ${attributs} oninput="majFicheClient()">`;
+}
+function listeClient(id, etiquette, options) {
+  return `<label for="${id}" style="display:block; margin-top:12px; font-weight:600;">${etiquette}</label><select id="${id}" style="${STYLE_LISTE}" onchange="majFicheClient()">${options.map(([v, n]) => `<option value="${echapper(v)}">${echapper(n)}</option>`).join("")}</select>`;
+}
+
+function dessinerFicheClient() {
+  if (pageOuverte.vue !== "client") return;
+  const l = listeClients(), info = document.getElementById("cl-info");
+  info.innerHTML = l ? "" : "La liste des prix n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL des nouveaux clients doit avoir été lancé).";
+  photoNouveauClient = null;
+  const professions = l ? l.infos.professions : ["Autre"], pieces = l ? l.infos.pieces : PIECES_PAR_DEFAUT;
+  const agents = lire("agents", []).map(a => [a.code_agent, `${a.nom} (${a.code_agent})`]);
+  document.getElementById("cl-formulaire").innerHTML = `<h2>Le client</h2>`
+    + champClient("cl-nom", "Nom *", 'type="text" autocomplete="off" style="text-transform:uppercase;"')
+    + champClient("cl-prenom", "Prénoms", 'type="text" autocomplete="off"')
+    + champClient("cl-telephone", "Téléphone *", 'type="tel" inputmode="tel" autocomplete="off"')
+    + champClient("cl-quartier", "Quartier", 'type="text" autocomplete="off"')
+    + champClient("cl-adresse", "Adresse (repère)", 'type="text" autocomplete="off"')
+    + listeClient("cl-profession", "Profession", professions.map(p => [p, p]))
+    + listeClient("cl-piece", "Pièce d'identité", [["", "-- Pas de pièce --"]].concat(pieces.map(p => [p, p])))
+    + champClient("cl-numero-piece", "Numéro de la pièce", 'type="text" autocomplete="off"')
+    + `<p class="petit" style="margin-top:14px;">Si le client est un enfant : le parent ou le tuteur.</p>`
+    + champClient("cl-tuteur", "Nom du parent ou tuteur", 'type="text" autocomplete="off"')
+    + champClient("cl-tel-tuteur", "Téléphone du parent ou tuteur", 'type="tel" inputmode="tel" autocomplete="off"')
+    + champClient("cl-lien", "Lien de parenté", 'type="text" autocomplete="off" placeholder="Père, mère, tuteur…"')
+    + `<label style="display:block; margin-top:12px; font-weight:600;">Photo du client (pas obligatoire)</label>
+       <input type="file" accept="image/*" capture="environment" id="cl-photo-camera" style="display:none;" onchange="recevoirPhotoNouveauClient(this)">
+       <input type="file" accept="image/*" id="cl-photo-galerie" style="display:none;" onchange="recevoirPhotoNouveauClient(this)">
+       <div style="display:flex; gap:10px;"><button type="button" class="secondaire" onclick="document.getElementById('cl-photo-camera').click()">Prendre une photo</button>
+       <button type="button" class="secondaire" onclick="document.getElementById('cl-photo-galerie').click()">Choisir une photo</button></div>
+       <img id="cl-photo-apercu" alt="" style="display:none; width:40%; margin-top:8px; border-radius:6px; border:1px solid #CED4DA;">`
+    + `<h2 style="margin-top:22px;">Son carnet</h2>`
+    + listeClient("cl-type", "Type de carnet *", [["ordinaire", "Ordinaire"], ["bloque", "Bloqué"]])
+    + listeClient("cl-categorie", "Catégorie *", [["senior", "Senior"], ["junior", "Junior"]])
+    + champClient("cl-mise", "Mise de départ (F) *", 'type="text" inputmode="numeric" autocomplete="off"')
+    + listeClient("cl-agent", "Agent qui suit le carnet *", [["", "-- Choisir --"]].concat(agents))
+    + `<p class="gros" id="cl-prix" style="margin-top:16px;"></p>`;
+  document.getElementById("cl-message").textContent = "";
+  majFicheClient();
+}
+
+async function recevoirPhotoNouveauClient(champPhoto) {
+  const fichier = champPhoto.files[0];
+  champPhoto.value = "";
+  if (!fichier) return;
+  try {
+    photoNouveauClient = await new Promise((fini, rate) => {
+      const adresse = URL.createObjectURL(fichier), image = new Image();
+      image.onload = () => {
+        const echelle = Math.min(1, PHOTO_CLIENT_COTE / Math.max(image.naturalWidth, image.naturalHeight));
+        const toile = document.createElement("canvas");
+        toile.width = Math.max(1, Math.round(image.naturalWidth * echelle));
+        toile.height = Math.max(1, Math.round(image.naturalHeight * echelle));
+        toile.getContext("2d").drawImage(image, 0, 0, toile.width, toile.height);
+        URL.revokeObjectURL(adresse);
+        const reduite = toile.toDataURL("image/jpeg", PHOTO_CLIENT_QUALITE);
+        reduite.startsWith("data:image/jpeg") ? fini(reduite) : rate(new Error("photo illisible"));
+      };
+      image.onerror = () => { URL.revokeObjectURL(adresse); rate(new Error("photo illisible")); };
+      image.src = adresse;
+    });
+  } catch (erreur) {
+    photoNouveauClient = null;
+    alert("Cette photo ne peut pas être lue. Reprends-la.");
+  }
+  const apercu = document.getElementById("cl-photo-apercu");
+  if (photoNouveauClient) apercu.src = photoNouveauClient; else apercu.removeAttribute("src");
+  apercu.style.display = photoNouveauClient ? "block" : "none";
+}
+
+function valeurClient(id) { const e = document.getElementById(id); return e ? e.value.replace(/\s+/g, " ").trim() : ""; }
+
+function lireFicheClient() {
+  const f = {
+    nom: valeurClient("cl-nom").toUpperCase(), prenom: valeurClient("cl-prenom"), telephone: telephoneSimple(valeurClient("cl-telephone")),
+    quartier: valeurClient("cl-quartier"), adresse: valeurClient("cl-adresse"), profession: valeurClient("cl-profession"),
+    type_piece: valeurClient("cl-piece"), numero_piece: valeurClient("cl-numero-piece"), nom_tuteur: valeurClient("cl-tuteur"),
+    telephone_tuteur: telephoneSimple(valeurClient("cl-tel-tuteur")), lien_parente: valeurClient("cl-lien"),
+    type_carnet: valeurClient("cl-type"), categorie: valeurClient("cl-categorie"), code_agent: valeurClient("cl-agent"),
+  };
+  const mise = valeurClient("cl-mise").replace(/\s/g, "");
+  f.mise_depart = /^\d+$/.test(mise) ? Number(mise) : 0;
+  f.prix_paye = prixDuCarnet(f.categorie, f.type_carnet);
+  let manque = "";
+  if (!listeClients()) manque = "La liste des prix n'est pas encore arrivée.";
+  else if (!f.nom) manque = "Le nom est obligatoire.";
+  else if (!f.telephone) manque = "Le téléphone est obligatoire.";
+  else if (f.telephone.replace(/\D/g, "").length < 8) manque = "Le téléphone doit avoir au moins 8 chiffres.";
+  else if (telephoneDejaConnu(f.telephone)) manque = "Ce téléphone est déjà celui d'un client. Un client qui a déjà un carnet : son nouveau carnet se fait dans Core.";
+  else if (!f.mise_depart) manque = "Écris la mise de départ.";
+  else if (f.mise_depart > MONTANT_MAXIMUM) manque = "Cette mise est trop grande : vérifie les zéros.";
+  else if (!f.code_agent) manque = "Choisis l'agent qui suivra le carnet.";
+  else if (f.prix_paye === null || f.prix_paye === undefined) manque = "Le prix de ce carnet n'est pas connu.";
+  f.manque = manque;
+  return f;
+}
+
+function majFicheClient() {
+  const f = lireFicheClient(), bouton = document.getElementById("cl-valider"), prix = document.getElementById("cl-prix");
+  if (prix) prix.textContent = f.prix_paye !== null && f.prix_paye !== undefined ? `Prix du carnet à encaisser : ${francs(f.prix_paye)}` : "";
+  bouton.className = "";
+  bouton.disabled = !!f.manque || clientEnCours;
+  bouton.textContent = f.manque || `Encaisser ${francs(f.prix_paye)} et inscrire ${f.nom}`;
+}
+
+async function validerClient() {
+  if (refusJourneeFermee() || clientEnCours) return;
+  const f = lireFicheClient();
+  if (f.manque) { document.getElementById("cl-message").textContent = f.manque; return; }
+  const nomCarnet = `${f.categorie === "junior" ? "Junior" : "Senior"} ${f.type_carnet === "bloque" ? "bloqué" : "ordinaire"}`;
+  if (!confirm(`Inscrire ${f.nom} ${f.prenom} ?\n\nTéléphone : ${f.telephone}\nCarnet ${nomCarnet}, mise de départ ${francs(f.mise_depart)}\nSuivi par ${nomAgent(f.code_agent)}\n\nLe client paie le carnet : ${francs(f.prix_paye)} entrent en caisse.`)) return;
+  clientEnCours = true;
+  majFicheClient();
+  try {
+    const { manque, ...fiche } = f;
+    const ligne = { id_local: genererUUID(), ...fiche, photo: photoNouveauClient, avec_photo: !!photoNouveauClient, photo_envoyee: false, fait_le: new Date().toISOString(), envoye: false };
+    ligne.recu = { genre: "vente", telephone: f.telephone, agent: nomAgent(f.code_agent), categorie: nomCarnet, mise: f.mise_depart };
+    await stockerClient(ligne);               // garde dans la tablette AVANT tout envoi
+    clientsLocaux = utiles(await listerClients());
+    document.getElementById("cl-carte").className = "carte cache";
+    document.getElementById("cl-confirmation").className = "carte";
+    document.getElementById("cl-confirmation-texte").textContent = `${f.nom} ${f.prenom} : ${francs(f.prix_paye)} encaissés.`;
+    document.getElementById("cl-confirmation-consigne").textContent = "Donne-lui un carnet " + nomCarnet + ". Son numéro arrive de Core dans quelques minutes (liste « Clients inscrits aujourd'hui ») : écris-le sur le carnet.";
+    const detail = document.getElementById("cl-confirmation-detail");
+    detail.textContent = "Enregistré sur la tablette, envoi à Core en cours…";
+    preparerRecuVente(recuDeVente(ligne));
+    montrerFiche("cl-confirmation");
+    while (synchroEnCours) await new Promise(r => setTimeout(r, 300));
+    await synchroniser();
+    const apres = (await listerClients()).find(x => x.id_local === ligne.id_local);
+    detail.textContent = apres && apres.envoye ? "Envoyé. Core l'inscrit dès que l'ordinateur du bureau est allumé et connecté." : "Pas encore envoyé : c'est gardé ici et cela partira tout seul.";
+  } finally {
+    clientEnCours = false;
+  }
+}
+
+function nouvelleFicheClient() {
+  recuVenteOuvert = null;
+  document.getElementById("cl-confirmation").className = "carte cache";
+  document.getElementById("cl-carte").className = "carte";
+  dessinerFicheClient();
+  window.scrollTo(0, 0);
+}
+
+function recuDeVente(c) {
+  const serveur = lire("clients_serveur", []).find(x => x.id_local === c.id_local);
+  return { id_local: c.id_local, fait_le: c.fait_le, nom_client: `${c.nom} ${c.prenom || ""}`.trim(), numero_carnet: serveur ? serveur.numero_carnet_assigne : null, total_paye: c.prix_paye, recu: c.recu };
+}
+
+async function preparerRecuVente(r) {
+  recuVenteOuvert = r;
+  fichierRecuVente = null;
+  document.getElementById("cl-recu-message").textContent = "";
+  dessinerApercu(r, "cl-recu-image");
+  const fichier = await pdfDesRecus([r], `recu_IMJ_vente_carnet_${r.numero_carnet || r.nom_client.replace(/\W+/g, "_")}.pdf`);
+  if (recuVenteOuvert === r) fichierRecuVente = fichier;
+}
+
+function partagerRecuVente() { return partagerFichier(fichierRecuVente, "cl-recu-message"); }
+
+function revoirRecuVente(idLocal) {
+  const c = clientsLocaux.find(x => x.id_local === idLocal);
+  if (!c || !c.recu) return;
+  document.getElementById("cl-carte").className = "carte cache";
+  document.getElementById("cl-confirmation").className = "carte";
+  document.getElementById("cl-confirmation-texte").textContent = `${c.nom} ${c.prenom || ""} : ${francs(c.prix_paye)} déjà encaissés.`;
+  document.getElementById("cl-confirmation-consigne").textContent = "";
+  document.getElementById("cl-confirmation-detail").textContent = "Ici, tu renvoies seulement le reçu.";
+  preparerRecuVente(recuDeVente(c));
+  montrerFiche("cl-confirmation");
+}
+
+function afficherHistoriqueClients() {
+  const zone = document.getElementById("cl-historique");
+  if (!zone) return;
+  const aujourdHui = jourDuBureau(new Date()), serveur = lire("clients_serveur", []);
+  const parId = Object.fromEntries(serveur.map(s => [s.id_local, s]));
+  const lignes = clientsLocaux.map(c => {
+    const s = parId[c.id_local];
+    return { ...c, quand: Date.parse(c.fait_le), numero: s ? s.numero_carnet_assigne : null, etat: s ? (s.statut_import === "importe" ? "importe" : (s.statut_import === "erreur" ? "erreur" : "envoye")) : (c.envoye ? "envoye" : "local"), erreur: s ? s.erreur_import : null };
+  }).concat(serveur.filter(s => !clientsLocaux.some(c => c.id_local === s.id_local)).map(s => ({ ...s, quand: Date.parse(s.recu_le), numero: s.numero_carnet_assigne, etat: s.statut_import === "importe" ? "importe" : (s.statut_import === "erreur" ? "erreur" : "envoye"), erreur: s.erreur_import })))
+    .filter(l => jourDuBureau(new Date(l.quand)) === aujourdHui).sort((a, b) => b.quand - a.quand);
+  zone.innerHTML = lignes.length
+    ? "<table>" + lignes.map(l => `<tr><td>${heureLisible(new Date(l.quand))} — ${echapper(`${l.nom} ${l.prenom || ""}`)}
+        <div style="font-weight:700; margin:2px 0;">${l.numero ? `Carnet n° ${l.numero}` : (l.etat === "erreur" ? "" : "Numéro : attendu de Core")}</div>
+        <div class="petit" style="margin:0;">${etatDeLaRemise(l)}</div></td>
+        <td class="montant">${francs(l.prix_paye)}${l.recu ? `<button class="secondaire" style="display:block; width:auto; margin:6px 0 0 auto; padding:8px 14px; font-size:15px;" onclick="revoirRecuVente('${echapper(l.id_local)}')">Reçu</button>` : ""}</td></tr>`).join("") + "</table>"
+    : `<p class="petit">Aucun client inscrit aujourd'hui sur cette tablette.</p>`;
+  if (pageOuverte.vue === "client" && document.getElementById("cl-carte").className === "carte") majFicheClient();
+}
+
+// La photo d'abord (dans le stockage des photos), puis la fiche : Core la trouve sous tablette-<id>.jpg.
+async function envoyerLesClients() {
+  if (!(await sessionValide())) return;
+  for (const c of await listerClients()) {
+    if (c.envoye) continue;
+    try {
+      if (c.avec_photo && !c.photo_envoyee && c.photo) {
+        const parties = c.photo.split(","), binaire = atob(parties[1]), octets = new Uint8Array(binaire.length);
+        for (let i = 0; i < binaire.length; i++) octets[i] = binaire.charCodeAt(i);
+        const envoi = await fetchAvecDelai(`${SUPABASE_URL}/storage/v1/object/photos_clients/tablette-${c.id_local}.jpg`, {
+          method: "POST", headers: { apikey: SUPABASE_ANON_KEY, Authorization: enTetes().Authorization, "Content-Type": "image/jpeg" }, body: new Blob([octets], { type: "image/jpeg" }),
+        }, 60000);
+        enLigne = true;
+        const texte = envoi.ok ? "" : await envoi.text();
+        if (!envoi.ok && envoi.status !== 409 && !/duplicate|already exists/i.test(texte)) {
+          if ([401, 403].includes(envoi.status)) sessionARefaire = true;
+          return;
+        }
+        c.photo_envoyee = true;
+        c.photo = null;                             // envoyee : inutile de la garder
+        await stockerClient(c);
+      }
+      const corps = { id_local: c.id_local, avec_photo: !!c.avec_photo, fait_le: c.fait_le };
+      for (const cle of ["nom", "prenom", "telephone", "quartier", "adresse", "profession", "type_piece", "numero_piece", "nom_tuteur", "telephone_tuteur", "lien_parente", "type_carnet", "categorie", "mise_depart", "code_agent", "prix_paye"]) corps[cle] = c[cle] === "" ? null : c[cle];
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_clients_mobile`, {
+        method: "POST", headers: { ...enTetes(), Prefer: "return=minimal" }, body: JSON.stringify(corps),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) {     // 409 : deja arrivee a un essai precedent
+        c.envoye = true;
+        await stockerClient(c);
+      } else {
+        if ([401, 403].includes(reponse.status)) sessionARefaire = true;
+        return;                                       // l'ordre compte : la suivante attend son tour
+      }
+    } catch (erreur) {
+      enLigne = false;
+      return;
+    }
+  }
+}
+
+async function telechargerClients() {
+  if (!(await sessionValide())) return;
+  try {
+    const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_clients_liste_mobile?select=*`, { headers: enTetes() }, 15000);
+    enLigne = true;
+    if (!liste.ok) return;                            // le SQL n'est pas encore lance
+    const lignes = await liste.json();
+    if (Array.isArray(lignes) && lignes[0]) ecrire("clients_liste", lignes[0]);
+    const etats = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_clients_mobile?select=id_local,nom,prenom,telephone,prix_paye,fait_le,recu_le,statut_import,date_import,erreur_import,numero_carnet_assigne&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (!etats.ok) return;
+    const clients = await etats.json();
+    if (Array.isArray(clients)) ecrire("clients_serveur", clients);
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+async function viderLesVieuxClients() {
+  const limite = Date.now() - JOURS_GARDES * 86400000;
+  for (const c of await listerClients()) {
+    if (c.envoye && Date.parse(c.fait_le) < limite) await supprimerClient(c.id_local);
+  }
 }
 
 // ---- Les recus a imprimer : LE MEME RECU QUE CORE (recus.py et contrats.py), en PDF A4 -----
@@ -2167,14 +2495,14 @@ function copieDuRecu(r, y0, etiquette) {
     if (o.cote === "droite") gauche = x + o.l - 1 - largeurTexte(texte, pt, o.gras);
     traces.push({ genre: "texte", t: texte, x: gauche, y: y + h / 2 + 0.3 * pt / 2.8346, pt, gras: !!o.gras, couleur: o.couleur || RECU_NOIR });
   };
-  const jour = FORMAT_JOUR_LONG.format(new Date(r.fait_le)), bloque = r.recu.bloque, avecAgent = !!r.recu.agent;
+  const jour = FORMAT_JOUR_LONG.format(new Date(r.fait_le)), bloque = r.recu.bloque, avecAgent = !!r.recu.agent, vente = r.recu.genre === "vente";
   traces.push({ genre: "logo", x: 10, y: y0, l: 38, h: 38 * 221 / 569 });
   ecrire("Initiative Mivoo pour la Jeunesse", 50, y0, 6.5, 14, { gras: true, couleur: RECU_FONCE });
   ecrire("Logiciel IMJ CORE", 50, y0 + 6.5, 5, 10, { couleur: RECU_GRIS });
   ecrire("Bè-Kpota Adidomé, non loin de l'EEPT d'Adidomé -- Tél : 92463539 -- imj.togo.officielle@gmail.com", 50, y0 + 11.5, 4.2, 8.5, { couleur: RECU_GRIS });
   ecrire(etiquette, 165, y0, 6, 9.5, { gras: true, couleur: RECU_TITRE, cote: "droite", l: 35 });
   traces.push({ genre: "trait", x1: 10, x2: 200, y: y0 + 20, e: 0.6, couleur: RECU_TITRE });
-  ecrire(bloque ? "Reçu de Paiement - Carnet Bloqué" : "Reçu de Retrait", 10, y0 + 23, 6, 12, { gras: true, couleur: RECU_TITRE, cote: "centre", l: 185 });
+  ecrire(vente ? "Reçu de Vente de Carnet" : (bloque ? "Reçu de Paiement - Carnet Bloqué" : "Reçu de Retrait"), 10, y0 + 23, 6, 12, { gras: true, couleur: RECU_TITRE, cote: "centre", l: 185 });
   ecrire(`Date d'émission : ${jour}`, 10, y0 + 29, 5, 9, { cote: "centre", l: 185 });
   let y = y0 + 36;
   const section = (t) => {
@@ -2187,6 +2515,19 @@ function copieDuRecu(r, y0, etiquette) {
     ecrire(valeur, 75, y, 5.2, gras ? 10.5 : 9.5, { gras });
     y += 5.2;
   };
+  if (vente) {
+    // Comme recus._corps_recu_vente de Core, avec le client en plus (il est inscrit ici meme).
+    section("Détails de la vente");
+    ligne("Client :", r.nom_client);
+    ligne("Téléphone :", telephoneLisible(r.recu.telephone));
+    if (r.numero_carnet) ligne("Numéro de carnet :", r.numero_carnet);
+    ligne("Agent qui suit le carnet :", r.recu.agent);
+    ligne("Catégorie de carnet :", r.recu.categorie);
+    ligne("Mise de départ :", `${r.recu.mise} F`);
+    ligne("Quantité :", "1");
+    ligne("Montant payé :", `${r.total_paye} F`, true);
+    ligne("Date de vente :", jour);
+  } else {
   section("Informations");
   ligne("Client :", r.nom_client);
   ligne("Téléphone :", telephoneLisible(r.recu.telephone));
@@ -2205,6 +2546,7 @@ function copieDuRecu(r, y0, etiquette) {
     ligne("Montant retiré :", `${r.total_paye} F`, true);
     if (r.recu.lignes.length > 1) ligne("Nombre de pages retirées :", r.recu.lignes.length);
     ligne("Date du retrait :", jour);
+  }
   }
   y += 3;
   const cases = avecAgent ? ["Signature client", "Signature agent", "Reçu par"] : ["Signature client", "Reçu par"];
@@ -2279,8 +2621,8 @@ async function pdfDesRecus(retraits, nom) {
   return new File(morceaux, nom, { type: "application/pdf" });
 }
 
-function dessinerApercu(r) {
-  const canvas = document.getElementById("recu-image"), c = canvas.getContext("2d"), e = 6;
+function dessinerApercu(r, idImage = "recu-image") {
+  const canvas = document.getElementById(idImage), c = canvas.getContext("2d"), e = 6;
   canvas.width = 210 * e; canvas.height = 148 * e;
   c.fillStyle = "#FFFFFF"; c.fillRect(0, 0, canvas.width, canvas.height);
   dessinerTraces(c, copieDuRecu(r, 8, "COPIE CLIENT"), e);
@@ -2294,6 +2636,7 @@ function demanderNomCaissiere() {
   cleDuJour = "";
   preparerRecusDuJour();
   if (recuOuvert) preparerRecu(recuOuvert);
+  if (recuVenteOuvert) preparerRecuVente(recuVenteOuvert);
 }
 
 // Le PDF est fait d'avance : le partage doit partir tout de suite quand elle touche le bouton.
@@ -2673,6 +3016,7 @@ async function synchroniser() {
   if (synchroEnCours || !db) return;     // pas avant l'ouverture de la memoire de la tablette
   synchroEnCours = true;
   try {
+    await envoyerLesClients();         // d'abord : Core les range avant tout le reste
     await envoyerLesRemises();
     await envoyerLesRetraits();
     await envoyerLesPaiements();
@@ -2685,16 +3029,19 @@ async function synchroniser() {
     await telechargerPaiements();
     await telechargerSorties();
     await telechargerJournee();
+    await telechargerClients();
     await viderLesVieillesRemises();
     await viderLesVieuxRetraits();
     await viderLesVieuxPaiements();
     await viderLesVieillesSorties();
     await viderLaVieilleJournee();
+    await viderLesVieuxClients();
     remisesLocales = utiles(await listerRemises());
     retraitsLocaux = utiles(await listerRetraits());
     paiementsLocaux = utiles(await listerPaiements());
     sortiesLocales = utiles(await listerSorties());
     journeeLocales = utiles(await listerJournee());
+    clientsLocaux = utiles(await listerClients());
   } finally {
     synchroEnCours = false;
   }
@@ -2710,6 +3057,7 @@ async function synchroniser() {
     if (payeurChoisi !== null && naturePaiement === null) afficherPayeur();
     rafraichirSorties();      // la liste seulement : on ne refait pas le formulaire qu'elle remplit
     dessinerJournee(false);   // le resume et l'etat seulement : pas les billets qu'elle compte
+    afficherHistoriqueClients();   // jamais la fiche qu'elle remplit
   }
   afficherEtat();
 }
