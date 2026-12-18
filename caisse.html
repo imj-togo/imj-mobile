@@ -230,6 +230,13 @@
             <h2>Reçu des clients aujourd'hui</h2>
             <div id="paie-historique"></div>
           </div>
+          <div class="carte">
+            <h2>Reçus des jours passés</h2>
+            <p class="petit">Les reçus de crédit et de pénalité faits sur cette tablette, gardés un an (et aussi dans « Téléchargements »). Choisis le jour, ou tape le numéro du carnet ou le nom.</p>
+            <input type="date" id="pa-passe-jour" onchange="afficherRecusPasses('pa')">
+            <input type="text" id="pa-passe-cherche" placeholder="Numéro du carnet ou nom du client" autocomplete="off" oninput="afficherRecusPasses('pa')">
+            <div id="pa-passe-liste"></div>
+          </div>
         </div>
         <div>
           <div class="carte cache" id="paie-carte">
@@ -245,6 +252,12 @@
             <p id="paie-confirmation-texte" style="font-size:18px; margin-top:10px;"></p>
             <p id="paie-confirmation-consigne" style="margin-top:8px; font-weight:600;"></p>
             <div class="petit" id="paie-confirmation-detail"></div>
+            <div id="paie-recu" class="cache">
+              <canvas id="paie-recu-image" style="width:100%; max-width:380px; border:1px solid #C9D2DE; border-radius:8px; margin-top:14px;"></canvas>
+              <button onclick="partagerRecuPaie()" style="background:#0D581A;">Envoyer le reçu à l'imprimeur (WhatsApp)</button>
+              <p class="petit">Le même reçu que dans Core : une feuille A4, copie client et copie IMJ.</p>
+              <div class="erreur" id="paie-recu-message"></div>
+            </div>
             <button onclick="encoreCeClient()">Ce client paie autre chose</button>
             <button class="secondaire" onclick="fermerConfirmationPaiement()">Terminer</button>
           </div>
@@ -460,7 +473,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.18-5";
+const VERSION_CAISSE = "2026.12.18-6";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -928,6 +941,7 @@ function ouvrirPage(cle) {
     fermerPayeur();
     chercherPayeur();
     rafraichirPaiements();
+    preparerRecusPasses("pa");
   } else if (pageOuverte.vue === "sortie") {
     document.getElementById("sortie-page").textContent = pageOuverte.titre;
     document.getElementById("sortie-jour").textContent = pageOuverte.depense ? "Dépenses d'aujourd'hui" : "Crédits d'aujourd'hui";
@@ -1556,12 +1570,14 @@ function lirePaiement() {
     if (!montant) return { vide: true, erreur: "Tape l'argent donné." };
     if (montant > infos.credit.reste) return { erreur: `Il reste seulement ${francs(infos.credit.reste)} : rends la différence au client.` };
     const reste = infos.credit.reste - montant;
-    return { nature: "credit", montant, detail: { credit_id: infos.credit.id }, phrase: `crédit ${nomDuCredit(infos.credit.type)}`, consigne: reste ? `Il restera ${francs(reste)} à payer.` : "Le crédit est soldé." };
+    return { nature: "credit", montant, detail: { credit_id: infos.credit.id }, phrase: `crédit ${nomDuCredit(infos.credit.type)}`, consigne: reste ? `Il restera ${francs(reste)} à payer.` : "Le crédit est soldé.",
+      recu: { genre: "credit", type: infos.credit.type, reste, echeance: infos.credit.echeance } };
   }
   if (naturePaiement.startsWith("penalite:")) {
     const p = infos.penalites.find(x => `penalite:${x.id}` === naturePaiement);
     if (!p) return { erreur: "Cette pénalité est déjà payée." };
-    return { nature: "penalite", montant: p.montant, detail: { penalite_id: p.id }, phrase: `pénalité ${nomDuCredit(p.type)}`, consigne: "Une pénalité se paie en entier." };
+    return { nature: "penalite", montant: p.montant, detail: { penalite_id: p.id }, phrase: `pénalité ${nomDuCredit(p.type)}`, consigne: "Une pénalité se paie en entier.",
+      recu: { genre: "penalite", type: p.type, penalite_du: p.date } };
   }
   if (infos.carnet.refus) return { erreur: infos.carnet.refus };
   const coche = document.querySelector("input[name=paie-categorie]:checked"), mise = nombreTape("paie-mise");
@@ -1603,6 +1619,10 @@ async function encaisser(carnet, p) {
       id_local: genererUUID(), numero_carnet: carnet.numero_carnet, nom_client: carnet.nom_client, nature: p.nature,
       montant: p.montant, detail: p.detail, fait_le: new Date().toISOString(), envoye: false,
     };
+    if (p.recu) {      // pour le recu du client seulement (n'est pas envoye a Core)
+      const dansRetraits = lire("carnets", []).find(c => c.numero_carnet === carnet.numero_carnet);
+      paiement.recu = { ...p.recu, telephone: dansRetraits ? telephoneDuCarnet(dansRetraits) : null, agent: agentDuCarnet(carnet) };
+    }
     await stockerPaiement(paiement);          // garde dans la tablette AVANT tout envoi
     paiementsLocaux = utiles(await listerPaiements());
     dernierPayeur = carnet.numero_carnet;
@@ -1610,6 +1630,7 @@ async function encaisser(carnet, p) {
     document.getElementById("paie-confirmation").className = "carte";
     document.getElementById("paie-confirmation-texte").textContent = `${francs(p.montant)} reçus de ${carnet.nom_client} (${p.phrase}).`;
     document.getElementById("paie-confirmation-consigne").textContent = p.consigne;
+    montrerRecuDansPaiement(paiement, true);
     const detail = document.getElementById("paie-confirmation-detail");
     detail.textContent = "Enregistré sur la tablette, envoi à Core en cours…";
     document.getElementById("paie-recherche").value = "";
@@ -1651,12 +1672,46 @@ function rafraichirPaiements() {
   if (duJour.length) {
     html = "<table>" + duJour.map(l => {
       const nom = l.nom_client || noms[l.numero_carnet];
-      return `<tr><td>${heureLisible(new Date(l.quand))} — carnet ${l.numero_carnet}${nom ? " (" + echapper(nom) + ")" : ""}<div class="petit" style="margin:0;">${echapper(phraseDuPaiement(l))}</div><div class="petit" style="margin:0;">${etatDeLaRemise(l)}</div></td><td class="montant">${francs(l.montant)}</td></tr>`;
+      return `<tr><td>${heureLisible(new Date(l.quand))} — carnet ${l.numero_carnet}${nom ? " (" + echapper(nom) + ")" : ""}<div class="petit" style="margin:0;">${echapper(phraseDuPaiement(l))}</div><div class="petit" style="margin:0;">${etatDeLaRemise(l)}</div></td><td class="montant">${francs(l.montant)}${recuDuPaiement(l.id_local) ? `<button class="secondaire" style="display:block; width:auto; margin:6px 0 0 auto; padding:8px 14px; font-size:15px;" onclick="revoirRecuPaie('${echapper(l.id_local)}')">Reçu</button>` : ""}</td></tr>`;
     }).join("") + "</table>";
     html += `<div class="total">Total reçu des clients aujourd'hui : ${francs(duJour.reduce((s, l) => s + l.montant, 0))}</div>`;
   }
   document.getElementById("paie-historique").innerHTML = html;
 }
+
+// ---- Le recu d'un remboursement de credit ou d'une penalite (comme Core) ------------------
+let recuPaieOuvert = null, fichierRecuPaie = null;
+function recuDuPaiement(idLocal) { const p = paiementsLocaux.find(x => x.id_local === idLocal); return p && p.recu ? p : null; }
+function recuDePaiement(p) { return { id_local: p.id_local, fait_le: p.fait_le, nom_client: p.nom_client, numero_carnet: p.numero_carnet, total_paye: p.montant, recu: p.recu }; }
+
+async function montrerRecuDansPaiement(p, nouveau = false) {
+  const zone = document.getElementById("paie-recu");
+  document.getElementById("paie-recu-message").textContent = "";
+  if (!p.recu) { zone.className = "cache"; recuPaieOuvert = null; return; }
+  zone.className = "";
+  const r = recuDePaiement(p);
+  recuPaieOuvert = r;
+  fichierRecuPaie = null;
+  dessinerApercu(r, "paie-recu-image");
+  const quoi = p.recu.genre === "credit" ? "remboursement_credit" : "paiement_penalite";
+  const fichier = await pdfDesRecus([r], `recu_IMJ_${quoi}_carnet_${p.numero_carnet}_${jourDuBureau(new Date(p.fait_le))}_${p.id_local.slice(0, 4)}.pdf`);
+  if (recuPaieOuvert === r) fichierRecuPaie = fichier;
+  if (nouveau) garderDansLaTablette(fichier);
+}
+
+function partagerRecuPaie() { return partagerFichier(fichierRecuPaie, "paie-recu-message"); }
+
+function montrerRecuPaiementPasse(p) {
+  if (!p || !p.recu) return;
+  fermerPayeur();
+  document.getElementById("paie-confirmation").className = "carte";
+  document.getElementById("paie-confirmation-texte").textContent = `${francs(p.montant)} reçus de ${p.nom_client} (carnet ${p.numero_carnet}).`;
+  document.getElementById("paie-confirmation-consigne").textContent = "";
+  document.getElementById("paie-confirmation-detail").textContent = "Déjà encaissé : ici, tu renvoies seulement le reçu.";
+  montrerRecuDansPaiement(p);
+  montrerFiche("paie-confirmation");
+}
+function revoirRecuPaie(idLocal) { montrerRecuPaiementPasse(recuDuPaiement(idLocal)); }
 
 // ---- L'envoi et la reception des paiements ----
 async function envoyerLesPaiements() {
@@ -1713,9 +1768,10 @@ async function telechargerPaiements() {
 }
 
 async function viderLesVieuxPaiements() {
-  const limite = Date.now() - JOURS_GARDES * 86400000;
+  const maintenant = Date.now();
   for (const paiement of await listerPaiements()) {
-    if (paiement.envoye && Date.parse(paiement.fait_le) < limite) await supprimerPaiement(paiement.id_local);
+    const jours = paiement.recu ? JOURS_RECUS_GARDES : JOURS_GARDES;
+    if (paiement.envoye && Date.parse(paiement.fait_le) < maintenant - jours * 86400000) await supprimerPaiement(paiement.id_local);
   }
 }
 
@@ -3255,14 +3311,17 @@ function copieDuRecu(r, y0, etiquette) {
     if (o.cote === "droite") gauche = x + o.l - 1 - largeurTexte(texte, pt, o.gras);
     traces.push({ genre: "texte", t: texte, x: gauche, y: y + h / 2 + 0.3 * pt / 2.8346, pt, gras: !!o.gras, couleur: o.couleur || RECU_NOIR });
   };
-  const jour = FORMAT_JOUR_LONG.format(new Date(r.fait_le)), bloque = r.recu.bloque, avecAgent = !!r.recu.agent, vente = r.recu.genre === "vente";
+  const paiementClient = ["credit", "penalite"].includes(r.recu.genre);
+  // Comme Core : les recus de credit et de penalite n'ont pas de case pour l'agent.
+  const jour = FORMAT_JOUR_LONG.format(new Date(r.fait_le)), bloque = r.recu.bloque, avecAgent = !!r.recu.agent && !paiementClient, vente = r.recu.genre === "vente";
   traces.push({ genre: "logo", x: 10, y: y0, l: 38, h: 38 * 221 / 569 });
   ecrire("Initiative Mivoo pour la Jeunesse", 50, y0, 6.5, 14, { gras: true, couleur: RECU_FONCE });
   ecrire("Logiciel IMJ CORE", 50, y0 + 6.5, 5, 10, { couleur: RECU_GRIS });
   ecrire("Bè-Kpota Adidomé, non loin de l'EEPT d'Adidomé -- Tél : 92463539 -- imj.togo.officielle@gmail.com", 50, y0 + 11.5, 4.2, 8.5, { couleur: RECU_GRIS });
   ecrire(etiquette, 165, y0, 6, 9.5, { gras: true, couleur: RECU_TITRE, cote: "droite", l: 35 });
   traces.push({ genre: "trait", x1: 10, x2: 200, y: y0 + 20, e: 0.6, couleur: RECU_TITRE });
-  const titre = { alim: "Reçu de vente -- Alimentation", mafle: "Retrait payé en produits (Mafle)" }[r.recu.genre];
+  const titre = { alim: "Reçu de vente -- Alimentation", mafle: "Retrait payé en produits (Mafle)",
+    credit: `Reçu de Remboursement de Crédit - ${nomDuCredit(r.recu.type)}`, penalite: "Reçu de Paiement de Pénalité" }[r.recu.genre];
   ecrire(titre || (vente ? "Reçu de Vente de Carnet" : (bloque ? "Reçu de Paiement - Carnet Bloqué" : "Reçu de Retrait")), 10, y0 + 23, 6, 12, { gras: true, couleur: RECU_TITRE, cote: "centre", l: 185 });
   ecrire(`Date d'émission : ${jour}`, 10, y0 + 29, 5, 9, { cote: "centre", l: 185 });
   let y = y0 + 36;
@@ -3276,7 +3335,35 @@ function copieDuRecu(r, y0, etiquette) {
     ecrire(valeur, 75, y, 5.2, gras ? 10.5 : 9.5, { gras });
     y += 5.2;
   };
-  if (titre) {
+  if (paiementClient) {
+    // Comme generer_recu_remboursement_credit_pdf et generer_recu_reglement_penalite_pdf de Core (documents_gestion.py).
+    const leJour = (iso) => FORMAT_JOUR_LONG.format(new Date(`${iso}T12:00:00`));
+    section("Informations");
+    ligne("Client :", r.nom_client);
+    ligne("Téléphone :", telephoneLisible(r.recu.telephone));
+    ligne("Numéro de carnet :", String(r.numero_carnet));
+    if (r.recu.genre === "credit") {
+      if (r.recu.agent) ligne("Agent :", r.recu.agent);
+      section("Détails du versement");
+      ligne("Montant versé :", `${r.total_paye} F`, true);
+      ligne("Date du versement :", jour);
+      ligne("Mode :", "En espèces, au bureau IMJ");
+      if (r.recu.reste > 0) {
+        ligne("Reste à rembourser :", `${r.recu.reste} F`, true);
+        ligne("Date d'échéance :", leJour(r.recu.echeance));
+      } else {
+        ligne("Reste à rembourser :", "0 F -- crédit entièrement remboursé", true);
+      }
+    } else {
+      ligne("Crédit concerné :", nomDuCredit(r.recu.type));
+      section("Détails du paiement");
+      ligne("Montant payé :", `${r.total_paye} F`, true);
+      ligne("Date du paiement :", jour);
+      ligne("Pénalité du :", leJour(r.recu.penalite_du));
+      ligne("Encaissé par :", lire("nom_caissiere", "") || "-");
+      ligne("Situation :", "Pénalité entièrement réglée", true);
+    }
+  } else if (titre) {
     // Comme generer_recu_vente_pdf et generer_recu_retrait_en_produits_pdf de Core (alimentation.py).
     if (r.recu.genre === "mafle") {
       section("Le retrait");
@@ -3540,13 +3627,16 @@ async function recusPasses(quoi) {
     return (await listerRetraits()).filter(r => r.recu).map(r => ({ objet: r, quand: r.fait_le, carnet: r.numero_carnet, nom: r.nom_client, montant: r.total_paye, quoi: r.recu.bloque ? "carnet bloqué" : "retrait" }));
   }
   const numeros = Object.fromEntries(lire("clients_serveur", []).map(s => [s.id_local, s.numero_carnet_assigne]));
+  if (quoi === "pa") {
+    return (await listerPaiements()).filter(p => p.recu).map(p => ({ objet: p, quand: p.fait_le, carnet: p.numero_carnet, nom: p.nom_client, montant: p.montant, quoi: p.recu.genre === "credit" ? `crédit ${nomDuCredit(p.recu.type)}` : `pénalité ${nomDuCredit(p.recu.type)}` }));
+  }
   if (quoi === "al") {
     return (await listerAlim()).filter(a => a.recu).map(a => ({ objet: a, quand: a.fait_le, carnet: a.recu.numero_carnet || null, nom: a.recu.client || "", montant: a.montant, quoi: a.nature === "mafle" ? "Maƒle" : "vente alimentation" }));
   }
   return (await listerClients()).filter(c => c.recu).map(c => ({ objet: c, quand: c.fait_le, carnet: numeros[c.id_local] || null, nom: `${c.nom} ${c.prenom || ""}`.trim(), montant: c.prix_paye, quoi: "vente de carnet" }));
 }
 
-let recusPassesAffiches = { ret: [], cl: [], al: [] };
+let recusPassesAffiches = { ret: [], cl: [], al: [], pa: [] };
 
 async function afficherRecusPasses(quoi) {
   const zone = document.getElementById(`${quoi}-passe-liste`);
@@ -3570,7 +3660,7 @@ async function afficherRecusPasses(quoi) {
 
 function revoirRecuPasse(quoi, i) {
   const objet = recusPassesAffiches[quoi][i];
-  if (quoi === "ret") montrerRecuRetrait(objet); else if (quoi === "al") montrerRecuAlim(objet); else montrerRecuVente(objet);
+  if (quoi === "ret") montrerRecuRetrait(objet); else if (quoi === "al") montrerRecuAlim(objet); else if (quoi === "pa") montrerRecuPaiementPasse(objet); else montrerRecuVente(objet);
 }
 
 function afficherHistoriqueRetraits() {
