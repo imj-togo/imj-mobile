@@ -298,6 +298,85 @@
         </div>
       </div>
     </div>
+    <!-- 12. Fiche client (lecture seule) -->
+    <div id="vue-fc" class="cache">
+      <div class="carte">
+        <h2>Fiche client</h2>
+        <input type="text" id="fc-recherche" placeholder="Numéro du carnet, nom ou téléphone" autocomplete="off" oninput="chercherFiche()">
+        <p class="petit" id="fc-info"></p>
+        <div id="fc-resultats"></div>
+      </div>
+      <div id="fc-fiche"></div>
+      <div class="carte">
+        <h2>Papiers demandés à Core</h2>
+        <p class="petit">Core fait le PDF à son prochain passage (toutes les 15 minutes, ou tout de suite avec « Recevoir les remises de la tablette »). Ensuite : « Ouvrir / envoyer ».</p>
+        <div id="fc-papiers"></div>
+        <div class="erreur" id="fc-papiers-message"></div>
+      </div>
+    </div>
+
+    <!-- 13. Clients : liste, modifier un client, lettre de rappel -->
+    <div id="vue-cli" class="cache">
+      <div class="carte">
+        <h2>Clients</h2>
+        <input type="text" id="cli-recherche" placeholder="Nom, téléphone ou numéro du carnet" autocomplete="off" oninput="dessinerClients()">
+        <select id="cli-statut" style="width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:10px;" onchange="dessinerClients()"><option value="">Tous les statuts</option><option value="actif">Actif</option><option value="suspendu">Suspendu</option></select>
+        <div id="cli-liste"></div>
+        <p class="petit">Un nouveau client s'inscrit dans « Vente de carnet ». La photo se change dans Core.</p>
+      </div>
+      <div class="carte cache" id="cli-modif">
+        <h2 id="cli-modif-titre">Modifier le client</h2>
+        <div id="cli-modif-champs"></div>
+        <div class="erreur" id="cli-modif-message"></div>
+        <button onclick="enregistrerModifClient()">Enregistrer les modifications</button>
+        <button class="secondaire" onclick="fermerModifClient()">Annuler</button>
+      </div>
+      <div class="carte">
+        <h2>Clients modifiés aujourd'hui</h2>
+        <div id="cli-modifs"></div>
+      </div>
+      <div class="carte" id="cli-rappel">
+        <h2>Lettre de rappel</h2>
+        <p class="petit">Pour irrégularité dans les cotisations, ou avant une éventuelle fermeture de compte. Ton amical, pas disciplinaire.</p>
+        <input type="text" id="cli-rappel-client" inputmode="numeric" placeholder="Numéro du client dans Core (sur sa fiche)" autocomplete="off" oninput="majRappel()">
+        <p class="petit" id="cli-rappel-nom"></p>
+        <input type="text" id="cli-rappel-motif" placeholder="Motif du rappel" autocomplete="off">
+        <div class="erreur" id="cli-rappel-message"></div>
+        <button onclick="demanderRappel()">Demander la lettre à Core</button>
+        <button class="secondaire" onclick="demanderPapier('designation', {}, 'cli-papiers')">Désignation de bénéficiaire (vierge)</button>
+      </div>
+      <div class="carte">
+        <h2>Papiers demandés à Core</h2>
+        <p class="petit">Core fait le PDF à son prochain passage (toutes les 15 minutes, ou tout de suite avec « Recevoir les remises de la tablette »). Ensuite : « Ouvrir / envoyer ».</p>
+        <div id="cli-papiers"></div>
+        <div class="erreur" id="cli-papiers-message"></div>
+      </div>
+    </div>
+
+    <!-- 14. Agents : la liste, le suivi moto, les papiers -->
+    <div id="vue-ag" class="cache">
+      <div class="carte">
+        <h2>Documents terrain (vierges, à imprimer)</h2>
+        <p class="petit">Pour les agents qui utilisent encore le papier (pas l'appli mobile).</p>
+        <div id="ag-documents"></div>
+        <h2 style="margin-top:18px;">Pour un agent</h2>
+        <select id="ag-code" style="width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:10px;"></select>
+        <button class="secondaire" onclick="demanderPapierAgent('liste_agent')">Liste des clients de l'agent</button>
+        <button class="secondaire" onclick="demanderPapierAgent('controle_agent')">Fiche de contrôle terrain</button>
+      </div>
+      <div class="carte">
+        <h2>Papiers demandés à Core</h2>
+        <p class="petit">Core fait le PDF à son prochain passage (toutes les 15 minutes, ou tout de suite avec « Recevoir les remises de la tablette »). Ensuite : « Ouvrir / envoyer ».</p>
+        <div id="ag-papiers"></div>
+        <div class="erreur" id="ag-papiers-message"></div>
+      </div>
+      <div class="carte">
+        <h2>Liste des agents et suivi moto</h2>
+        <p class="petit">Moto : 4 mois d'affilée au seuil de 1res mises. Un mois sous le seuil remet le compte à zéro.</p>
+        <div id="ag-liste"></div>
+      </div>
+    </div>
+
     <!-- 10. Ma journee : la liste du jour de la caisse -->
     <div id="vue-mj" class="cache">
       <div class="carte">
@@ -495,7 +574,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.18-7";
+const VERSION_CAISSE = "2026.12.18-8";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -520,7 +599,7 @@ function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringif
 let db;
 function ouvrirBase() {
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open("imj_caisse", 9);
+    const requete = indexedDB.open("imj_caisse", 10);
     requete.onupgradeneeded = (e) => {
       const base = e.target.result;
       if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
@@ -532,6 +611,9 @@ function ouvrirBase() {
       if (!base.objectStoreNames.contains("alim")) base.createObjectStore("alim", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("fourn")) base.createObjectStore("fourn", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("taches")) base.createObjectStore("taches", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("fiches")) base.createObjectStore("fiches", { keyPath: "cle" });
+      if (!base.objectStoreNames.contains("modifs")) base.createObjectStore("modifs", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("papiers")) base.createObjectStore("papiers", { keyPath: "id_local" });
     };
     requete.onsuccess = (e) => { db = e.target.result; resolve(); };
     requete.onerror = () => reject(requete.error);
@@ -900,6 +982,9 @@ async function rafraichirTout() {
   alimLocales = utiles(await listerAlim());
   fournLocales = utiles(await listerFourn());
   tachesLocales = utiles(await listerTaches());
+  modifsLocales = utiles(await listerModifs());
+  papiersLocaux = utiles(await listerPapiers());
+  await chargerFiches();
   afficherListe();
   afficherHistorique();
   if (agentChoisi) afficherDetail();
@@ -923,6 +1008,8 @@ const MENU = [
     { cle: "cloture_journee", nom: "Clôture de journée", image: "🔐", vue: "journee" },
   ]],
   ["Clients & Carnets", [
+    { cle: "fiche_client", nom: "Fiche client", image: "🔎", vue: "fc" },
+    { cle: "clients", nom: "Clients", image: "👥", vue: "cli" },
     { cle: "carnets", nom: "Carnets", image: "📘", vue: "paie", nature: "carnet", titre: "Carnets — nouveau carnet, pages finies" },
     { cle: "carnets_bloques", nom: "Carnets Bloqués", image: "🔒", vue: "retrait", bloque: true, titre: "Carnets Bloqués — payer à l'échéance" },
   ]],
@@ -931,6 +1018,9 @@ const MENU = [
     { cle: "remises_credit", nom: "Crédits à remettre", image: "🤝", vue: "sortie", titre: "Crédits à remettre" },
     { cle: "penalites", nom: "Pénalités", image: "⚠️", vue: "paie", nature: "penalite", titre: "Pénalités — le client paie" },
     { cle: "especes_agents", nom: "Espèces Agents", image: "💰", vue: "remise" },
+  ]],
+  ["Agents", [
+    { cle: "agents", nom: "Agents", image: "🧑‍💼", vue: "ag" },
   ]],
   ["Administration", [
     { cle: "caisse_manuelle", nom: "Fonds & Dépenses", image: "🏦", vue: "sortie", depense: true, titre: "Fonds & Dépenses" },
@@ -954,7 +1044,7 @@ function dessinerMenu() {
 function ouvrirPage(cle) {
   pageOuverte = PAGES.find(p => p.cle === cle);
   dessinerMenu();
-  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap", "fc", "cli", "ag"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
   if (pageOuverte.vue === "retrait") {
     document.getElementById("ret-page").textContent = pageOuverte.titre;
     document.getElementById("ret-recherche").value = "";
@@ -985,6 +1075,20 @@ function ouvrirPage(cle) {
     if (!modeAlim || modeAlim === "mafle" && !mafleRetrait) modeAlim = "vente";
     dessinerAlim();
     preparerRecusPasses("al");
+  } else if (pageOuverte.vue === "fc") {
+    chercherFiche();
+    dessinerFiche();
+    afficherPapiers();
+  } else if (pageOuverte.vue === "cli") {
+    fermerModifClient();
+    dessinerClients();
+    afficherModifs();
+    majRappel();
+    afficherPapiers();
+  } else if (pageOuverte.vue === "ag") {
+    document.getElementById("ag-documents").innerHTML = PAPIERS_AGENTS.map(([genre, nom]) => `<button class="secondaire" style="width:auto; padding:10px 14px; margin:6px 8px 0 0;" onclick="demanderPapier('${genre}', {}, 'ag-papiers')">${echapper(nom)}</button>`).join("");
+    dessinerAgents();
+    afficherPapiers();
   } else if (pageOuverte.vue === "mj") {
     dessinerMaJournee();
   } else if (pageOuverte.vue === "rap") {
@@ -2347,7 +2451,7 @@ async function actualiserJournee() {
 // Envoye en dernier, et seulement quand tout le reste de la tablette est parti : Core range dans l'ordre.
 async function envoyerLaJournee() {
   if (!(await sessionValide())) return;
-  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn(), await listerTaches());
+  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn(), await listerTaches(), await listerModifs());
   if (autres.some(x => !x.envoye)) return;
   for (const ligne of await listerJournee()) {
     if (ligne.envoye) continue;
@@ -2397,7 +2501,7 @@ async function viderLaVieilleJournee() {
 }
 
 async function nombrePasEnvoyes() {
-  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn(), await listerTaches());
+  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn(), await listerTaches(), await listerModifs(), await listerPapiers());
   return toutes.filter(x => !x.envoye).length;
 }
 
@@ -2683,6 +2787,382 @@ async function viderLesVieuxClients() {
   for (const c of await listerClients()) {
     if (c.envoye && Date.parse(c.fait_le) < limite) await supprimerClient(c.id_local);
   }
+}
+
+// ======================= FICHE CLIENT, CLIENTS ET AGENTS ======================================
+// Comme les pages Fiche client, Clients et Agents de Core. Core envoie une fiche courte de chaque client
+// (fiches_tablette.py, une ligne par client, seules celles qui changent) et la liste des agents avec leur
+// suivi moto (documents_tablette.py). La tablette envoie les clients modifies (caisse_clients_modifs_mobile)
+// et les papiers demandes (caisse_documents_mobile) : Core fait le PDF, la tablette le telecharge.
+let fichesClients = [];
+let modifsLocales = [];
+let papiersLocaux = [];
+let ficheOuverte = null;        // numero du client dans Core
+let clientEnModif = null;
+const STYLE_CHAMP = "width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:6px;";
+const CHAMPS_CLIENT = [
+  ["nom", "Nom *"], ["prenom", "Prénom"], ["telephone", "Téléphone *"], ["adresse", "Adresse"], ["quartier", "Quartier"],
+  ["profession", "Profession"], ["nom_tuteur", "Nom du tuteur / parent"], ["telephone_tuteur", "Téléphone du tuteur"],
+  ["lien_parente", "Lien de parenté"], ["type_piece", "Type de pièce"], ["numero_piece", "Numéro de la pièce"],
+];
+
+function stockerFiche(ligne) { return ecrireDans("fiches", m => m.put(ligne)); }
+function supprimerFiche(cle) { return ecrireDans("fiches", m => m.delete(cle)); }
+function listerFiches() {
+  return new Promise((resolve) => {
+    const requete = db.transaction("fiches", "readonly").objectStore("fiches").getAll();
+    requete.onsuccess = () => resolve(requete.result || []);
+    requete.onerror = () => resolve([]);
+  });
+}
+function stockerModif(ligne) { return ecrireDans("modifs", m => m.put(ligne)); }
+function supprimerModif(idLocal) { return ecrireDans("modifs", m => m.delete(idLocal)); }
+function listerModifs() { return listerDansLOrdre("modifs"); }
+function stockerPapier(ligne) { return ecrireDans("papiers", m => m.put(ligne)); }
+function supprimerPapier(idLocal) { return ecrireDans("papiers", m => m.delete(idLocal)); }
+function listerPapiers() { return listerDansLOrdre("papiers"); }
+
+async function chargerFiches() { fichesClients = (await listerFiches()).map(l => l.infos).filter(Boolean); }
+
+function simplifier(texte) { return String(texte ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim(); }
+function chiffres(texte) { return String(texte ?? "").replace(/\D/g, ""); }
+function nomDuClient(f) { return [f.nom, f.prenom].filter(Boolean).join(" "); }
+function jourLisible(iso) { return iso ? FORMAT_JOUR_LONG.format(new Date(`${iso}T12:00:00`)) : "-"; }
+
+// La fiche telle que Core l'a envoyee, avec les modifications de la tablette pas encore rangees par Core.
+function modifsEnCours(clientId) {
+  const serveur = lire("modifs_serveur", []);
+  const etats = Object.fromEntries(serveur.map(x => [x.id_local, x]));
+  return modifsLocales.filter(m => m.client_id === clientId && (!etats[m.id_local] || etats[m.id_local].statut_import === "en_attente"));
+}
+function ficheDuClient(clientId) {
+  const f = fichesClients.find(x => x.id === clientId);
+  if (!f) return null;
+  const copie = { ...f };
+  for (const m of modifsEnCours(clientId)) Object.assign(copie, m.champs);
+  return copie;
+}
+
+function chercherClients(texte) {
+  const t = simplifier(texte), n = chiffres(texte);
+  if (!t) return [];
+  return fichesClients.filter(f => simplifier(nomDuClient(f)).includes(t) || (n.length >= 3 && chiffres(f.telephone).includes(n))
+    || f.carnets.some(c => String(c.numero) === t) || String(f.id) === t);
+}
+
+// ---- Fiche client ----
+function chercherFiche() {
+  const texte = document.getElementById("fc-recherche").value, zone = document.getElementById("fc-resultats");
+  document.getElementById("fc-info").textContent = fichesClients.length ? `${fichesClients.length} clients dans la tablette.` : "Les fiches ne sont pas encore arrivées (Core les envoie toutes les 15 minutes, et le SQL des fiches doit avoir été lancé).";
+  const trouves = chercherClients(texte);
+  if (!texte.trim()) { zone.innerHTML = ""; return; }
+  if (trouves.length === 1 && ficheOuverte !== trouves[0].id) { ouvrirFiche(trouves[0].id); }
+  zone.innerHTML = trouves.length ? trouves.slice(0, 30).map(f => `<button class="bouton-agent${ficheOuverte === f.id ? " choisi" : ""}" onclick="ouvrirFiche(${f.id})"><span>${echapper(nomDuClient(f))}<span class="code">${f.carnets.map(c => "carnet " + c.numero).join(", ") || "sans carnet"} · ${echapper(telephoneLisible(f.telephone))}</span></span></button>`).join("")
+    + (trouves.length > 30 ? `<p class="petit">… et ${trouves.length - 30} autre(s) : précise la recherche.</p>` : "")
+    : `<p class="petit">Aucun client trouvé.</p>`;
+}
+
+function ouvrirFiche(clientId) {
+  ficheOuverte = clientId;
+  if (pageOuverte.vue !== "fc") {
+    document.getElementById("fc-recherche").value = "";      // sinon la recherche d'avant rouvrirait un autre client
+    ouvrirPage("fiche_client");
+  }
+  dessinerFiche();
+  montrerFiche("fc-fiche");
+}
+
+function epargneDuCarnet(numero) {
+  const c = lire("carnets", []).find(x => x.numero_carnet === numero && !(x.pages || []).some(p => p.bloque));
+  if (!c) return null;
+  if (c.refus) return { refus: c.refus };
+  return { montant: (c.pages || []).reduce((s, p) => s + (Number(p.du_logiciel) || 0), 0), pages: (c.pages || []).length };
+}
+
+function dessinerFiche() {
+  const zone = document.getElementById("fc-fiche"), f = ficheOuverte !== null ? ficheDuClient(ficheOuverte) : null;
+  if (!f) { zone.innerHTML = ""; return; }
+  const tuile = (nom, valeur, couleur = "#0F2747") => `<div style="flex:1 1 150px; border:1px solid #E1E7EF; border-radius:10px; padding:10px; text-align:center;"><div class="petit" style="margin:0;">${nom}</div><div style="font-size:19px; font-weight:700; color:${couleur};">${valeur}</div></div>`;
+  const epargnes = f.carnets.filter(c => c.type !== "bloque").map(c => epargneDuCarnet(c.numero)).filter(e => e && !e.refus);
+  const enAttente = modifsEnCours(f.id).length;
+  const lignes = (entetes, rangs) => rangs.length ? `<table>${rangs.join("")}</table>` : `<p class="petit">${entetes}</p>`;
+  let html = `<div class="carte">
+    <h2 style="margin-bottom:4px;">${echapper(nomDuClient(f))}</h2>
+    <p class="petit" style="margin:0;">N° ${f.id} dans Core · ${f.statut === "actif" ? "Actif" : echapper(f.statut)} · inscrit le ${jourLisible(f.date_creation)}${f.a_une_photo ? " · photo dans Core" : ""}</p>
+    <p style="margin:8px 0 0;">📞 ${echapper(telephoneLisible(f.telephone))}${f.quartier ? " · " + echapper(f.quartier) : ""}${f.adresse ? " · " + echapper(f.adresse) : ""}${f.profession ? " · " + echapper(f.profession) : ""}</p>
+    ${f.nom_tuteur ? `<p class="petit">Tuteur : ${echapper(f.nom_tuteur)}${f.lien_parente ? " (" + echapper(f.lien_parente) + ")" : ""}${f.telephone_tuteur ? " · " + echapper(f.telephone_tuteur) : ""}</p>` : ""}
+    ${f.type_piece ? `<p class="petit">Pièce : ${echapper(f.type_piece)} ${echapper(f.numero_piece)}</p>` : ""}
+    ${enAttente ? `<p class="petit" style="color:#9A6700;">Modification envoyée : Core ne l'a pas encore enregistrée.</p>` : ""}
+    ${f.alertes.map(a => `<p style="color:#B42318; font-weight:700; margin:6px 0;">⚠ ${echapper(a)}</p>`).join("")}
+    <div style="display:flex; flex-wrap:wrap; gap:8px; margin:12px 0;">
+      ${tuile("Épargne disponible", epargnes.length ? francs(epargnes.reduce((s, e) => s + e.montant, 0)) : "-", "#0D581A")}
+      ${tuile(`Reste à rembourser (${f.resume.credits_en_cours} crédit(s))`, francs(f.resume.reste_a_rembourser), f.resume.credits_en_retard ? "#B42318" : "#0F2747")}
+      ${tuile("Pénalités à régler", francs(f.resume.montant_penalites_impayees), f.resume.penalites_impayees ? "#B42318" : "#0F2747")}
+      ${f.comptes.length ? tuile("Comptes", francs(f.resume.solde_comptes)) : ""}
+    </div>
+    <button class="secondaire" style="width:auto; padding:10px 16px; margin:4px 8px 0 0;" onclick="modifierClient(${f.id})">Modifier ce client</button>
+    <button class="secondaire" style="width:auto; padding:10px 16px; margin:4px 8px 0 0;" onclick="demanderPapier('fiche_client', { client_id: ${f.id} }, 'fc-papiers', '${echapper(nomDuClient(f)).replace(/'/g, "")}')">Fiche complète (PDF)</button>
+    <button class="secondaire" style="width:auto; padding:10px 16px; margin:4px 0 0 0;" onclick="preparerRappel(${f.id})">Lettre de rappel</button>
+  </div>`;
+  html += `<div class="carte"><h2>Carnets</h2>` + lignes("Aucun carnet.", f.carnets.map(c => {
+    const e = c.type !== "bloque" ? epargneDuCarnet(c.numero) : null;
+    const page = c.page_en_cours ? `page ${c.page_en_cours.numero}, case ${c.page_en_cours.cases}/31 (mise ${francs(c.page_en_cours.mise)})` : "pas de page en cours";
+    return `<tr><td><b>Carnet ${c.numero}</b> — ${echapper(c.categorie)} ${c.type === "bloque" ? "bloqué" : "ordinaire"} · ${c.statut === "actif" ? "actif" : echapper(c.statut)}
+      <div class="petit" style="margin:0;">${page} · ${c.pages} page(s), ${c.retirees} retirée(s)${c.code_agent ? " · " + echapper(c.nom_agent || "") + " (" + echapper(c.code_agent) + ")" : ""}${e && e.refus ? " · retrait impossible : " + echapper(e.refus) : ""}</div></td>
+      <td class="montant">${e && !e.refus ? francs(e.montant) : ""}</td></tr>`;
+  })) + `</div>`;
+  html += `<div class="carte"><h2>Crédits</h2>` + lignes("Aucun crédit.", f.credits.map(c => `<tr><td><b>${echapper(nomDuCredit(c.type))}</b> de ${francs(c.montant)} — ${c.statut === "en_cours" ? "en cours" : c.statut === "rembourse" ? "remboursé" : echapper(c.statut)}
+      <div class="petit" style="margin:0;">accordé le ${jourLisible(c.date)} · échéance ${jourLisible(c.echeance)}${c.numero_carnet ? " · carnet " + c.numero_carnet : ""}${c.jours_de_retard ? ` · <span style="color:#B42318;">${c.jours_de_retard} jour(s) de retard</span>` : ""}${c.statut === "en_cours" && !c.remis ? " · pas encore remis" : ""}</div></td>
+      <td class="montant">${c.statut === "en_cours" ? "reste " + francs(c.reste) : ""}</td></tr>`)) + `</div>`;
+  if (f.penalites.length) html += `<div class="carte"><h2>Pénalités</h2>` + lignes("", f.penalites.map(p => `<tr><td>${echapper(nomDuCredit(p.type))} du ${jourLisible(p.date)}<div class="petit" style="margin:0;">${p.statut === "reglee" ? "réglée le " + jourLisible(p.date_reglement) : "impayée"}</div></td><td class="montant" style="${p.statut === "reglee" ? "" : "color:#B42318;"}">${francs(p.montant)}</td></tr>`)) + `</div>`;
+  html += `<div class="carte"><h2>Garant</h2>${f.garant ? `<p>${echapper(f.garant.nom)}${f.garant.telephone ? " · " + echapper(f.garant.telephone) : ""}${f.garant.lien ? " · " + echapper(f.garant.lien) : ""}</p><p class="petit">${f.garant.statut === "a_signer" ? "Engagement pas encore signé." : "Engagement signé"}${f.garant.jusqu_au ? " · jusqu'au " + jourLisible(f.garant.jusqu_au) : ""}</p>` : `<p class="petit">Aucun garant enregistré (il se saisit dans Core).</p>`}</div>`;
+  if (f.comptes.length) html += `<div class="carte"><h2>Comptes</h2>` + lignes("", f.comptes.map(c => `<tr><td>Compte ${echapper(c.type)} n° ${c.numero}<div class="petit" style="margin:0;">${echapper(c.statut)}</div></td><td class="montant">${francs(c.solde)}</td></tr>`)) + `</div>`;
+  html += `<div class="carte"><h2>Dernières opérations</h2>` + lignes("Aucune opération.", f.historique.map(l => `<tr><td>${jourLisible(l.date)} — ${echapper(l.nature)}<div class="petit" style="margin:0;">${echapper(l.libelle)}${l.numero_carnet ? " · carnet " + l.numero_carnet : ""}</div></td><td class="montant" style="color:${l.signe > 0 ? "#0D581A" : l.signe < 0 ? "#B42318" : "#5B6B7F"};">${l.montant ? (l.signe > 0 ? "+" : l.signe < 0 ? "−" : "") + francs(l.montant) : ""}</td></tr>`))
+    + `<p class="petit">Les ${f.historique.length} dernières seulement : tout l'historique est dans Core (Fiche client).</p></div>`;
+  zone.innerHTML = html;
+}
+
+// ---- Clients ----
+function dessinerClients() {
+  const texte = document.getElementById("cli-recherche").value, statut = document.getElementById("cli-statut").value, zone = document.getElementById("cli-liste");
+  if (!fichesClients.length) { zone.innerHTML = `<p class="petit">La liste n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL des fiches doit avoir été lancé).</p>`; return; }
+  let liste = texte.trim() ? chercherClients(texte) : fichesClients.slice().sort((a, b) => b.id - a.id);
+  if (statut) liste = liste.filter(f => (f.statut || "actif") === statut);
+  const affiches = liste.slice(0, 60).map(f => ficheDuClient(f.id));
+  zone.innerHTML = `<p class="petit">${liste.length} client(s)${liste.length > 60 ? " : les 60 premiers (précise la recherche)" : ""}.</p><table>` + affiches.map(f => `<tr><td><b>${echapper(nomDuClient(f))}</b> <span class="petit">· n° ${f.id}</span>
+      <div class="petit" style="margin:0;">${echapper(telephoneLisible(f.telephone))}${f.quartier ? " · " + echapper(f.quartier) : ""}${f.profession ? " · " + echapper(f.profession) : ""} · inscrit le ${jourLisible(f.date_creation)} · ${f.statut === "actif" ? "Actif" : echapper(f.statut)}</div></td>
+      <td style="text-align:right; white-space:nowrap;"><button class="secondaire" style="width:auto; margin:0 0 4px 6px; padding:8px 12px; font-size:15px;" onclick="ouvrirFiche(${f.id})">Fiche</button><button class="secondaire" style="width:auto; margin:0 0 4px 6px; padding:8px 12px; font-size:15px;" onclick="modifierClient(${f.id})">Modifier</button></td></tr>`).join("") + "</table>";
+}
+
+function modifierClient(clientId) {
+  const f = ficheDuClient(clientId);
+  if (!f) return;
+  if (pageOuverte.vue !== "cli") ouvrirPage("clients");
+  clientEnModif = clientId;
+  const liste = lire("clients_liste", null), professions = liste ? liste.infos.professions : [], pieces = liste ? liste.infos.pieces : [];
+  const champ = ([cle, nom]) => {
+    const valeur = f[cle] || "";
+    if (cle === "profession" || cle === "type_piece") {
+      const choix = cle === "profession" ? professions : pieces;
+      const options = [cle === "type_piece" ? `<option value="">-- Non renseigné --</option>` : ""].concat((choix.includes(valeur) || !valeur ? choix : [valeur].concat(choix)).map(c => `<option ${c === valeur ? "selected" : ""}>${echapper(c)}</option>`));
+      return `<label class="petit" for="cm-${cle}" style="display:block; margin-top:10px;">${nom}</label><select id="cm-${cle}" style="${STYLE_CHAMP}">${options.join("")}</select>`;
+    }
+    return `<label class="petit" for="cm-${cle}" style="display:block; margin-top:10px;">${nom}</label><input type="text" id="cm-${cle}" value="${echapper(valeur)}" autocomplete="off" style="${STYLE_CHAMP}">`;
+  };
+  document.getElementById("cli-modif").className = "carte";
+  document.getElementById("cli-modif-titre").textContent = `Modifier ${nomDuClient(f)} (n° ${f.id})`;
+  document.getElementById("cli-modif-champs").innerHTML = CHAMPS_CLIENT.map(champ).join("");
+  document.getElementById("cli-modif-message").textContent = "";
+  montrerFiche("cli-modif");
+}
+
+function fermerModifClient() { clientEnModif = null; document.getElementById("cli-modif").className = "carte cache"; }
+
+async function enregistrerModifClient() {
+  const f = ficheDuClient(clientEnModif), message = document.getElementById("cli-modif-message");
+  if (!f) return;
+  const champs = {};
+  for (const [cle] of CHAMPS_CLIENT) {
+    const valeur = document.getElementById(`cm-${cle}`).value.replace(/\s+/g, " ").trim();
+    if (valeur !== (f[cle] || "")) champs[cle] = valeur;
+  }
+  if ("nom" in champs && !champs.nom) { message.textContent = "Le nom est obligatoire."; return; }
+  if ("telephone" in champs) {
+    if (!champs.telephone) { message.textContent = "Le téléphone est obligatoire."; return; }
+    const doublon = fichesClients.find(x => x.id !== f.id && chiffres(x.telephone) && chiffres(x.telephone) === chiffres(champs.telephone));
+    if (doublon) { message.textContent = `Ce téléphone est déjà celui de ${nomDuClient(doublon)} (n° ${doublon.id}).`; return; }
+  }
+  if (!Object.keys(champs).length) { message.textContent = "Rien n'a changé."; return; }
+  await stockerModif({ id_local: genererUUID(), client_id: f.id, nom_client: nomDuClient(f), champs, nom: lire("nom_caissiere", "") || null, fait_le: new Date().toISOString(), envoye: false });
+  modifsLocales = utiles(await listerModifs());
+  fermerModifClient();
+  dessinerClients();
+  afficherModifs();
+  synchroniser();
+}
+
+function afficherModifs() {
+  const zone = document.getElementById("cli-modifs");
+  const etats = Object.fromEntries(lire("modifs_serveur", []).map(x => [x.id_local, x]));
+  const aujourdHui = jourDuBureau(new Date());
+  const lignes = modifsLocales.filter(m => jourDuBureau(new Date(m.fait_le)) === aujourdHui).reverse();
+  zone.innerHTML = lignes.length ? "<table>" + lignes.map(m => {
+    const s = etats[m.id_local];
+    const etat = !m.envoye ? "pas encore envoyée" : !s ? "envoyée" : s.statut_import === "importe" ? "enregistrée dans Core" : s.statut_import === "erreur" ? `<span style="color:#B42318;">refusée par Core : ${echapper(s.erreur_import || "")}</span>` : "envoyée, Core pas encore passé";
+    return `<tr><td>${heureLisible(new Date(m.fait_le))} — ${echapper(m.nom_client || "")}<div class="petit" style="margin:0;">${Object.entries(m.champs).map(([k, v]) => `${echapper((CHAMPS_CLIENT.find(c => c[0] === k) || [k, k])[1].replace(" *", ""))} : ${echapper(v || "-")}`).join(" · ")}</div><div class="petit" style="margin:0;">${etat}</div></td></tr>`;
+  }).join("") + "</table>" : `<p class="petit">Aucun client modifié aujourd'hui sur cette tablette.</p>`;
+}
+
+function preparerRappel(clientId) {
+  const f = ficheDuClient(clientId);
+  if (pageOuverte.vue !== "cli") ouvrirPage("clients");
+  document.getElementById("cli-rappel-client").value = f ? String(f.id) : "";
+  majRappel();
+  document.getElementById("cli-rappel-motif").focus();
+  montrerFiche("cli-rappel");
+}
+function majRappel() {
+  const id = Number(document.getElementById("cli-rappel-client").value), f = ficheDuClient(id);
+  document.getElementById("cli-rappel-nom").textContent = f ? nomDuClient(f) : "Choisis le client (son numéro dans Core, sur sa fiche).";
+}
+function demanderRappel() {
+  const id = Number(document.getElementById("cli-rappel-client").value), f = ficheDuClient(id), motif = document.getElementById("cli-rappel-motif").value.replace(/\s+/g, " ").trim();
+  const message = document.getElementById("cli-rappel-message");
+  if (!f) { message.textContent = "Client inconnu : tape son numéro dans Core."; return; }
+  if (motif.length < 3) { message.textContent = "Écris le motif du rappel."; return; }
+  message.textContent = "";
+  document.getElementById("cli-rappel-motif").value = "";
+  demanderPapier("rappel", { client_id: f.id, motif }, "cli-papiers", nomDuClient(f));
+}
+
+// ---- Agents ----
+function dessinerAgents() {
+  const liste = lire("papiers_liste", null), zone = document.getElementById("ag-liste");
+  if (!liste) { zone.innerHTML = `<p class="petit">La liste des agents n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL des fiches doit avoir été lancé).</p>`; return; }
+  zone.innerHTML = "<table>" + liste.infos.agents.map(a => {
+    const m = a.moto;
+    let moto = !m.applicable ? `Moto : ${echapper(m.raison)}` : `Moto : ${m.eligible ? "✅ ÉLIGIBLE" : "❌ pas encore éligible"} · ${m.serie} mois de suite sur ${m.mois_requis} (seuil ${francs(m.seuil)} de 1res mises par mois)`;
+    if (m.applicable && m.mois.length) moto += "<br>" + m.mois.map(x => `Mois ${x.numero} (${jourLisible(x.du)} – ${jourLisible(x.au)}) : ${francs(x.total)} sur ${x.pages} page(s) — ${!x.commence ? "pas encore commencé" : x.atteint ? "seuil atteint" : x.termine ? "seuil non atteint" : "en cours"}`).join("<br>");
+    return `<tr><td><b>${echapper(a.nom)}</b> (${echapper(a.code)})<div class="petit" style="margin:0;">${a.zone ? echapper(a.zone) + " · " : ""}embauché(e) le ${jourLisible(a.embauche)}${a.statut !== "actif" ? " · " + echapper(a.statut) : ""}</div><div class="petit" style="margin:4px 0 0;">${moto}</div></td></tr>`;
+  }).join("") + "</table>";
+  const codes = liste.infos.agents.map(a => a.code), choix = document.getElementById("ag-code"), garde = choix.value;
+  choix.innerHTML = codes.map(c => `<option value="${echapper(c)}">${echapper(nomAgent(c))} (${echapper(c)})</option>`).join("");
+  if (codes.includes(garde)) choix.value = garde;
+}
+
+// ---- Les papiers demandes a Core ----
+const PAPIERS_AGENTS = [["collecte_vierge", "Fiche de collecte vierge"], ["rapport_vierge", "Rapport journalier vierge"], ["retrait_vierge", "Fiche de retrait vierge"],
+  ["autorisation_agent", "Autorisation retrait agent"], ["demande_retrait", "Demande de retrait (client)"], ["adhesion", "Fiche d'adhésion (compte)"],
+  ["demande_credit", "Demande de crédit"], ["accord_mineur", "Accord cotisation mineur"], ["etat_carnets", "État des carnets"], ["liste_clients", "Liste des clients"],
+  ["etat_credits", "État des crédits"], ["liste_comptes", "Liste des comptes"], ["etat_bloques", "État des carnets bloqués"]];
+function nomDuPapier(genre) {
+  const liste = lire("papiers_liste", null);
+  return (liste && liste.infos.documents[genre]) || (PAPIERS_AGENTS.find(p => p[0] === genre) || [genre, genre])[1];
+}
+
+async function demanderPapier(genre, parametres, idZone, pourQui = "") {
+  await stockerPapier({ id_local: genererUUID(), genre, parametres, titre: nomDuPapier(genre) + (pourQui ? ` — ${pourQui}` : ""), nom: lire("nom_caissiere", "") || null, fait_le: new Date().toISOString(), envoye: false });
+  papiersLocaux = utiles(await listerPapiers());
+  afficherPapiers();
+  const zone = document.getElementById(idZone);
+  if (zone) zone.scrollIntoView({ block: "center" });
+  synchroniser();
+}
+function demanderPapierAgent(genre) {
+  const code = document.getElementById("ag-code").value;
+  if (!code) return;
+  demanderPapier(genre, { code_agent: code }, "ag-papiers", nomAgent(code));
+}
+
+function etatDuPapier(p) {
+  const s = lire("papiers_serveur", []).find(x => x.id_local === p.id_local);
+  if (!p.envoye) return { texte: "pas encore envoyé (Internet ?)" };
+  if (!s || s.statut_import === "en_attente") return { texte: "demandé : Core le fait à son prochain passage (ou tout de suite avec « Recevoir les remises de la tablette »)" };
+  if (s.statut_import === "erreur") return { texte: `<span style="color:#B42318;">refusé par Core : ${echapper(s.erreur_import || "")}</span>` };
+  return { texte: "prêt", fichier: s.resultat && s.resultat.fichier };
+}
+
+function afficherPapiers() {
+  const aujourdHui = jourDuBureau(new Date());
+  const lignes = papiersLocaux.filter(p => jourDuBureau(new Date(p.fait_le)) === aujourdHui).reverse();
+  const html = lignes.length ? "<table>" + lignes.map(p => {
+    const e = etatDuPapier(p);
+    return `<tr><td>${heureLisible(new Date(p.fait_le))} — ${echapper(p.titre)}<div class="petit" style="margin:0;">${e.texte}</div></td><td style="text-align:right;">${e.fichier ? `<button style="width:auto; margin:0; padding:8px 14px; font-size:15px; background:#0D581A;" onclick="ouvrirPapier('${echapper(p.id_local)}')">Ouvrir / envoyer</button>` : ""}</td></tr>`;
+  }).join("") + "</table>" : `<p class="petit">Aucun papier demandé aujourd'hui sur cette tablette.</p>`;
+  for (const id of ["fc-papiers", "cli-papiers", "ag-papiers"]) { const zone = document.getElementById(id); if (zone) zone.innerHTML = html; }
+}
+
+async function ouvrirPapier(idLocal) {
+  const p = papiersLocaux.find(x => x.id_local === idLocal), e = p ? etatDuPapier(p) : null;
+  if (!e || !e.fichier) return;
+  const idMessage = { fc: "fc-papiers-message", cli: "cli-papiers-message", ag: "ag-papiers-message" }[pageOuverte.vue] || "ag-papiers-message";
+  try {
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/storage/v1/object/authenticated/documents_caisse/${encodeURIComponent(e.fichier)}`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: enTetes().Authorization } }, 30000);
+    if (!reponse.ok) { alert("Le papier n'a pas pu être téléchargé. Vérifie Internet, ou fais-le dans Core."); return; }
+    const nom = simplifier(p.titre).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60);
+    const fichier = new File([await reponse.blob()], `IMJ_${nom}_${jourDuBureau(new Date(p.fait_le))}.pdf`, { type: "application/pdf" });
+    garderDansLaTablette(fichier);
+    await partagerFichier(fichier, idMessage);
+  } catch (erreur) {
+    alert("Pas d'Internet : le papier n'a pas pu être téléchargé.");
+  }
+}
+
+// ---- Envoi et reception ----
+async function envoyerLesModifs() {
+  if (!(await sessionValide())) return;
+  for (const m of await listerModifs()) {
+    if (m.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_clients_modifs_mobile`, {
+        method: "POST", headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({ id_local: m.id_local, client_id: m.client_id, champs: m.champs, nom: m.nom, fait_le: m.fait_le }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) { m.envoye = true; await stockerModif(m); }
+      else { if ([401, 403].includes(reponse.status)) sessionARefaire = true; return; }
+    } catch (erreur) { enLigne = false; return; }
+  }
+}
+
+async function envoyerLesPapiers() {
+  if (!(await sessionValide())) return;
+  for (const p of await listerPapiers()) {
+    if (p.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_documents_mobile`, {
+        method: "POST", headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({ id_local: p.id_local, genre: p.genre, parametres: p.parametres, nom: p.nom, fait_le: p.fait_le }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) { p.envoye = true; await stockerPapier(p); }
+      else { if ([401, 403].includes(reponse.status)) sessionARefaire = true; return; }
+    } catch (erreur) { enLigne = false; return; }
+  }
+}
+
+// Seules les fiches qui ont change sont retelechargees (par paquets de 40).
+async function telechargerFiches() {
+  if (!(await sessionValide())) return;
+  try {
+    const versions = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_fiches_mobile?select=cle,version`, { headers: enTetes() }, 20000);
+    enLigne = true;
+    if (!versions.ok) return;                         // le SQL n'est pas encore lance
+    const serveur = await versions.json();
+    if (!Array.isArray(serveur)) return;
+    const locales = Object.fromEntries((await listerFiches()).map(l => [l.cle, l.version]));
+    const aPrendre = serveur.filter(l => locales[l.cle] !== l.version).map(l => l.cle);
+    for (let i = 0; i < aPrendre.length; i += 40) {
+      const paquet = aPrendre.slice(i, i + 40);
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_fiches_mobile?select=cle,infos,version&cle=in.(${paquet.map(encodeURIComponent).join(",")})`, { headers: enTetes() }, 30000);
+      if (!reponse.ok) return;
+      for (const ligne of await reponse.json()) await stockerFiche(ligne);
+    }
+    const presentes = new Set(serveur.map(l => l.cle));
+    for (const cle of Object.keys(locales)) if (!presentes.has(cle)) await supprimerFiche(cle);
+    await chargerFiches();
+    const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_documents_liste_mobile?select=*`, { headers: enTetes() }, 15000);
+    if (liste.ok) { const lignes = await liste.json(); if (Array.isArray(lignes) && lignes[0]) ecrire("papiers_liste", lignes[0]); }
+    const modifs = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_clients_modifs_mobile?select=id_local,client_id,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (modifs.ok) { const lignes = await modifs.json(); if (Array.isArray(lignes)) ecrire("modifs_serveur", lignes); }
+    const papiers = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_documents_mobile?select=id_local,genre,recu_le,statut_import,date_import,erreur_import,resultat&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (papiers.ok) { const lignes = await papiers.json(); if (Array.isArray(lignes)) ecrire("papiers_serveur", lignes); }
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+async function viderLesVieuxPapiers() {
+  const limite = Date.now() - JOURS_GARDES * 86400000;
+  for (const m of await listerModifs()) if (m.envoye && Date.parse(m.fait_le) < limite) await supprimerModif(m.id_local);
+  for (const p of await listerPapiers()) if (p.envoye && Date.parse(p.fait_le) < limite) await supprimerPapier(p.id_local);
+}
+
+function rafraichirConsultation() {
+  afficherPapiers();
+  if (pageOuverte.vue === "fc") { chercherFiche(); dessinerFiche(); }
+  if (pageOuverte.vue === "cli") { if (clientEnModif === null) dessinerClients(); afficherModifs(); }      // jamais le formulaire qu'elle remplit
+  if (pageOuverte.vue === "ag") dessinerAgents();
 }
 
 // ======================= MA JOURNEE ET RAPPORT DU JOUR ======================================
@@ -4174,6 +4654,8 @@ async function synchroniser() {
     await envoyerLesAlim();            // apres les retraits : un Maƒle se rattache a son retrait
     await envoyerLesFourn();
     await envoyerLesTaches();
+    await envoyerLesModifs();
+    await envoyerLesPapiers();
     await envoyerLaJournee();          // en dernier : seulement quand tout le reste est parti
     await telechargerAgents();
     await telechargerEtatsDesRemises();
@@ -4186,6 +4668,7 @@ async function synchroniser() {
     await telechargerAlim();
     await telechargerFourn();
     await telechargerMaJournee();
+    await telechargerFiches();
     await viderLesVieillesRemises();
     await viderLesVieuxRetraits();
     await viderLesVieuxPaiements();
@@ -4195,6 +4678,7 @@ async function synchroniser() {
     await viderLesVieuxAlim();
     await viderLesVieillesFourn();
     await viderLesVieillesTaches();
+    await viderLesVieuxPapiers();
     remisesLocales = utiles(await listerRemises());
     retraitsLocaux = utiles(await listerRetraits());
     paiementsLocaux = utiles(await listerPaiements());
@@ -4204,6 +4688,8 @@ async function synchroniser() {
     alimLocales = utiles(await listerAlim());
     fournLocales = utiles(await listerFourn());
     tachesLocales = utiles(await listerTaches());
+    modifsLocales = utiles(await listerModifs());
+    papiersLocaux = utiles(await listerPapiers());
   } finally {
     synchroEnCours = false;
     if (synchroARefaire) setTimeout(synchroniser, 0);
@@ -4224,6 +4710,7 @@ async function synchroniser() {
     rafraichirAlim();              // ni le panier qu'elle remplit
     rafraichirFourn();
     rafraichirMaJournee();
+    rafraichirConsultation();
   }
   afficherEtat();
 }
