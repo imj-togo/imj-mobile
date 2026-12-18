@@ -208,6 +208,7 @@
               <p class="petit">Le même reçu que dans Core : une feuille A4, copie client et copie IMJ. Choisis WhatsApp, puis l'imprimeur.</p>
               <button class="secondaire" onclick="demanderNomCaissiere()" style="font-size:15px; padding:10px;">Changer le nom de la caissière</button>
               <div class="erreur" id="recu-message"></div>
+              <button id="ret-mafle" class="cache" onclick="ouvrirMafle()" style="background:#7A4B00;">Le client prend des produits à la place (Maƒle)</button>
               <button onclick="fermerConfirmationRetrait()">Terminer</button>
             </div>
           </div>
@@ -284,6 +285,52 @@
         </div>
       </div>
     </div>
+    <!-- 8. L'alimentation : vente au comptant, Manodui, livraisons (et Mafle depuis Retraits) -->
+    <div id="vue-alim" class="cache">
+      <div class="colonnes">
+        <div>
+          <div class="carte">
+            <h2>Alimentation</h2>
+            <button id="al-mode-vente" onclick="ouvrirModeAlim('vente')">Vente au comptant</button>
+            <button id="al-mode-manodui" onclick="ouvrirModeAlim('manodui')">Manɔɖui</button>
+            <button id="al-mode-livraisons" onclick="ouvrirModeAlim('livraisons')">Livraisons des agents</button>
+            <div class="petit" id="al-info"></div>
+          </div>
+          <div class="carte">
+            <h2>Aujourd'hui</h2>
+            <div id="al-historique"></div>
+          </div>
+          <div class="carte">
+            <h2>Reçus des jours passés</h2>
+            <p class="petit">La tablette garde les reçus un an (et chaque reçu est aussi dans « Téléchargements »). Choisis le jour, ou tape le numéro du carnet ou le nom.</p>
+            <input type="date" id="al-passe-jour" onchange="afficherRecusPasses('al')">
+            <input type="text" id="al-passe-cherche" placeholder="Numéro du carnet ou nom du client" autocomplete="off" oninput="afficherRecusPasses('al')">
+            <div id="al-passe-liste"></div>
+          </div>
+        </div>
+        <div>
+          <div class="carte" id="al-carte">
+            <div id="al-zone"></div>
+            <div class="erreur" id="al-message"></div>
+            <button id="al-valider" class="cache" onclick="validerAlim()"></button>
+          </div>
+          <div class="carte cache" id="al-confirmation" style="text-align:center;">
+            <div style="font-size:70px; color:#0D581A; line-height:1;" id="al-confirmation-signe">✓</div>
+            <p id="al-confirmation-texte" style="font-size:18px; margin-top:10px;"></p>
+            <p id="al-confirmation-consigne" style="margin-top:8px; font-weight:600;"></p>
+            <div class="petit" id="al-confirmation-detail"></div>
+            <div id="al-confirmation-recu">
+              <canvas id="al-recu-image" style="width:100%; max-width:380px; border:1px solid #C9D2DE; border-radius:8px; margin-top:14px;"></canvas>
+              <button onclick="partagerRecuAlim()" style="background:#0D581A;">Envoyer le reçu à l'imprimeur (WhatsApp)</button>
+              <p class="petit">Le même reçu que dans Core : une feuille A4, copie client et copie IMJ.</p>
+            </div>
+            <div class="erreur" id="al-recu-message"></div>
+            <button onclick="fermerConfirmationAlim()">Terminer</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 7. Un nouveau client au bureau (Vente de carnet) -->
     <div id="vue-client" class="cache">
       <div class="colonnes">
@@ -376,7 +423,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.18-3";
+const VERSION_CAISSE = "2026.12.18-4";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -401,7 +448,7 @@ function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringif
 let db;
 function ouvrirBase() {
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open("imj_caisse", 6);
+    const requete = indexedDB.open("imj_caisse", 7);
     requete.onupgradeneeded = (e) => {
       const base = e.target.result;
       if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
@@ -410,6 +457,7 @@ function ouvrirBase() {
       if (!base.objectStoreNames.contains("sorties")) base.createObjectStore("sorties", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("journee")) base.createObjectStore("journee", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("clients")) base.createObjectStore("clients", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("alim")) base.createObjectStore("alim", { keyPath: "id_local" });
     };
     requete.onsuccess = (e) => { db = e.target.result; resolve(); };
     requete.onerror = () => reject(requete.error);
@@ -481,6 +529,9 @@ function listerJournee() { return listerDansLOrdre("journee"); }
 function stockerClient(ligne) { return ecrireDans("clients", m => m.put(ligne)); }
 function supprimerClient(idLocal) { return ecrireDans("clients", m => m.delete(idLocal)); }
 function listerClients() { return listerDansLOrdre("clients"); }
+function stockerAlim(ligne) { return ecrireDans("alim", m => m.put(ligne)); }
+function supprimerAlim(idLocal) { return ecrireDans("alim", m => m.delete(idLocal)); }
+function listerAlim() { return listerDansLOrdre("alim"); }
 function listerDansLOrdre(magasin) {
   return new Promise((resolve) => {
     const requete = db.transaction(magasin, "readonly").objectStore(magasin).getAll();
@@ -766,6 +817,7 @@ async function rafraichirTout() {
   sortiesLocales = utiles(await listerSorties());
   journeeLocales = utiles(await listerJournee());
   clientsLocaux = utiles(await listerClients());
+  alimLocales = utiles(await listerAlim());
   afficherListe();
   afficherHistorique();
   if (agentChoisi) afficherDetail();
@@ -783,6 +835,7 @@ const MENU = [
     { cle: "fiches", nom: "Saisir une fiche", image: "📝", vue: "paie", nature: "mise", titre: "Saisir une fiche — le client paie ses mises" },
     { cle: "retraits", nom: "Retraits", image: "💵", vue: "retrait", titre: "Retraits — carnet ordinaire" },
     { cle: "vente_carnet", nom: "Vente de carnet", image: "🛍️", vue: "client" },
+    { cle: "alimentation", nom: "Alimentation", image: "🛒", vue: "alim" },
     { cle: "cloture_journee", nom: "Clôture de journée", image: "🔐", vue: "journee" },
   ]],
   ["Clients & Carnets", [
@@ -816,7 +869,7 @@ function dessinerMenu() {
 function ouvrirPage(cle) {
   pageOuverte = PAGES.find(p => p.cle === cle);
   dessinerMenu();
-  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
   if (pageOuverte.vue === "retrait") {
     document.getElementById("ret-page").textContent = pageOuverte.titre;
     document.getElementById("ret-recherche").value = "";
@@ -841,6 +894,11 @@ function ouvrirPage(cle) {
     document.getElementById("cl-confirmation").className = "carte cache";
     dessinerFicheClient();
     preparerRecusPasses("cl");
+  } else if (pageOuverte.vue === "alim") {
+    document.getElementById("al-confirmation").className = "carte cache";
+    if (!modeAlim || modeAlim === "mafle" && !mafleRetrait) modeAlim = "vente";
+    dessinerAlim();
+    preparerRecusPasses("al");
   } else if (pageOuverte.vue === "journee") {
     document.getElementById("jour-confirmation").className = "carte cache";
     dessinerJournee(true);
@@ -1220,6 +1278,7 @@ async function payerRetrait(carnet, explication) {
     document.getElementById("ret-confirmation-texte").textContent = `${francs(retrait.total_paye)} payés à ${carnet.nom_client}.`;
     document.getElementById("ret-confirmation-detail").textContent = "Enregistré sur la tablette, envoi à Core en cours…";
     preparerRecu(retrait, true);
+    majBoutonMafle(retrait);
     carnetChoisi = null;
     verifie = null;
     document.getElementById("ret-recherche").value = "";
@@ -1644,7 +1703,7 @@ function pasEncoreDansCore(le) {
   const somme = (cle, locales, valeur) => pasDansLaListe(cle, locales, le).filter(x => x.statut_import !== "erreur").reduce((s, x) => s + valeur(x), 0);
   return somme("etats_serveur", remisesLocales, r => r.montant) + somme("paiements_serveur", paiementsLocaux, p => p.montant)
     - somme("retraits_serveur", retraitsLocaux, r => r.total_paye) + somme("sorties_serveur", sortiesLocales, argentDeLaSortie)
-    + somme("clients_serveur", clientsLocaux, c => c.prix_paye);
+    + somme("clients_serveur", clientsLocaux, c => c.prix_paye) + somme("alim_serveur", alimLocales, argentAlim);
 }
 
 // Ce que l'operation change dans le tiroir : en plus ou en moins.
@@ -2148,7 +2207,7 @@ async function actualiserJournee() {
 // Envoye en dernier, et seulement quand tout le reste de la tablette est parti : Core range dans l'ordre.
 async function envoyerLaJournee() {
   if (!(await sessionValide())) return;
-  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients());
+  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim());
   if (autres.some(x => !x.envoye)) return;
   for (const ligne of await listerJournee()) {
     if (ligne.envoye) continue;
@@ -2198,7 +2257,7 @@ async function viderLaVieilleJournee() {
 }
 
 async function nombrePasEnvoyes() {
-  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients());
+  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim());
   return toutes.filter(x => !x.envoye).length;
 }
 
@@ -2486,6 +2545,435 @@ async function viderLesVieuxClients() {
   }
 }
 
+// ======================= L'ALIMENTATION ======================================================
+// Comme la page Alimentation de Core (alimentation.py) : vente au comptant, Manɔɖui (une DEMANDE :
+// Core verifie et fait le contrat), livraisons des agents, et Maƒle (un retrait paye en produits,
+// ouvert depuis la confirmation du retrait). Core envoie les articles, les prix, le stock, les carnets
+// et les livraisons (alimentation_tablette.py) ; la tablette envoie ce qu'elle fait dans caisse_alimentation_mobile.
+let alimLocales = [];
+let modeAlim = "vente", panierAlim = {}, mafleRetrait = null, carnetManodui = null, alimEnCours = false;
+let recuAlimOuvert = null, fichierRecuAlim = null;
+
+function listeAlim() { return lire("alim_liste", null); }
+
+// Ce que l'operation change dans le tiroir : une vente et un Maƒle entrent, un Maƒle refuse a la livraison ressort.
+function argentAlim(a) {
+  if (a.nature === "vente" || a.nature === "mafle") return a.montant;
+  if (a.nature === "livraison" && (a.detail || {}).action === "refuser" && (a.detail || {}).genre === "mafle") return -a.montant;
+  return 0;
+}
+
+// Ce qui est deja parti d'ici et que le stock envoye par Core ne compte pas encore.
+function stockDisponible(produitId) {
+  const liste = listeAlim();
+  if (!liste) return 0;
+  const articles = Object.fromEntries(liste.infos.articles.map(a => [a.id, a]));
+  let pris = 0;
+  for (const a of pasDansLaListe("alim_serveur", alimLocales, Date.parse(liste.updated_at) || 0)) {
+    if (!["vente", "mafle", "manodui"].includes(a.nature) || ["erreur", "refuse"].includes(a.statut_import)) continue;
+    for (const [id, nombre] of (a.detail || {}).lignes || []) {
+      const article = articles[id];
+      if (article && article.produit_id === produitId) pris += nombre * article.quantite;
+    }
+  }
+  return (liste.infos.stock[String(produitId)] || 0) - pris;
+}
+
+function prixAlim(article) { return modeAlim === "manodui" ? article.prix_manodui : article.prix; }
+function articlesDuMode() { const l = listeAlim(); return l ? l.infos.articles.filter(a => prixAlim(a) !== null && prixAlim(a) !== undefined) : []; }
+function lignesDuPanier() { return Object.entries(panierAlim).filter(([, n]) => n > 0).map(([id, n]) => [Number(id), n]); }
+function totalDuPanier() {
+  const articles = Object.fromEntries(articlesDuMode().map(a => [a.id, a]));
+  return lignesDuPanier().reduce((s, [id, n]) => s + (articles[id] ? prixAlim(articles[id]) * n : 0), 0);
+}
+// Le panier depasse-t-il le stock ? Rend le nom du produit qui manque, ou "".
+function produitQuiManque() {
+  const articles = Object.fromEntries(articlesDuMode().map(a => [a.id, a])), parProduit = {};
+  for (const [id, n] of lignesDuPanier()) { const a = articles[id]; if (a) parProduit[a.produit_id] = (parProduit[a.produit_id] || { nom: a.produit, unites: 0 }), parProduit[a.produit_id].unites += n * a.quantite; }
+  const manque = Object.entries(parProduit).find(([pid, p]) => p.unites > stockDisponible(Number(pid)));
+  return manque ? manque[1].nom : "";
+}
+
+function ouvrirModeAlim(mode) {
+  modeAlim = mode;
+  panierAlim = {};
+  carnetManodui = null;
+  if (mode !== "mafle") mafleRetrait = null;
+  document.getElementById("al-confirmation").className = "carte cache";
+  dessinerAlim();
+  montrerFiche("al-carte");
+}
+
+function dessinerPanier() {
+  const articles = articlesDuMode();
+  if (!articles.length) return `<p class="petit">${modeAlim === "manodui" ? "Aucun article n'a de prix Manɔɖui : l'administratrice le fixe dans Core." : "Aucun article à vendre."}</p>`;
+  return "<table>" + articles.map(a => {
+    const stock = Math.floor(stockDisponible(a.produit_id) / a.quantite), n = panierAlim[a.id] || 0;
+    return `<tr><td>${echapper(a.produit)} — ${echapper(a.libelle)}<div class="petit" style="margin:0;">${francs(prixAlim(a))} · en stock : ${stock > 0 ? stock : 0}</div></td>
+      <td style="white-space:nowrap; text-align:right;"><button class="secondaire" style="display:inline-block; width:auto; margin:0; padding:6px 14px;" onclick="changerPanier(${a.id}, -1)">−</button>
+      <span id="al-n-${a.id}" style="display:inline-block; min-width:34px; text-align:center; font-weight:700;">${n}</span>
+      <button class="secondaire" style="display:inline-block; width:auto; margin:0; padding:6px 14px;" onclick="changerPanier(${a.id}, 1)">+</button></td></tr>`;
+  }).join("") + "</table>" + `<div class="total" id="al-total"></div>`;
+}
+
+function changerPanier(id, pas) {
+  panierAlim[id] = Math.max(0, (panierAlim[id] || 0) + pas);
+  const n = document.getElementById(`al-n-${id}`);
+  if (n) n.textContent = panierAlim[id];
+  majAlim();
+}
+
+function dessinerAlim() {
+  const zone = document.getElementById("al-zone"), liste = listeAlim();
+  ["vente", "manodui", "livraisons"].forEach(m => { document.getElementById(`al-mode-${m}`).className = m === modeAlim ? "" : "secondaire"; });
+  document.getElementById("al-info").textContent = liste ? `Liste de Core du ${FORMAT_JOUR_COURT.format(new Date(liste.updated_at))} à ${heureLisible(new Date(liste.updated_at))}.` : "";
+  document.getElementById("al-message").textContent = "";
+  document.getElementById("al-carte").className = "carte";
+  if (!liste) {
+    zone.innerHTML = `<p class="petit">La liste de l'alimentation n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL de l'alimentation doit avoir été lancé).</p>`;
+    document.getElementById("al-valider").className = "cache";
+    return;
+  }
+  if (modeAlim === "vente") {
+    zone.innerHTML = `<h2>Vente au comptant</h2><p class="petit">Le client paie tout de suite. Touche + pour chaque article.</p>${dessinerPanier()}
+      <label for="al-client" style="display:block; margin-top:12px; font-weight:600;">Nom du client (facultatif)</label><input id="al-client" autocomplete="off">`;
+  } else if (modeAlim === "mafle") {
+    zone.innerHTML = `<h2>Maƒle : payer le retrait en produits</h2><p>Carnet <b>${echapper(mafleRetrait.numero_carnet)}</b> (${echapper(mafleRetrait.nom_client)}) — retrait de <b>${francs(mafleRetrait.total_paye)}</b>.</p>
+      <p class="petit">Le client prend des produits au lieu de l'argent. Si les produits coûtent moins, tu lui rends le reste ; s'ils coûtent plus, il paie le complément.</p>${dessinerPanier()}`;
+  } else if (modeAlim === "manodui") {
+    zone.innerHTML = `<h2>Manɔɖui</h2><p class="petit">Le client prend les produits maintenant et les paie avec ses mises. Core vérifie ses conditions et fait le contrat : <b>ne donne rien avant la réponse de Core</b>.</p>
+      <input type="text" id="al-cherche" placeholder="Numéro du carnet ou nom du client" autocomplete="off" oninput="chercherCarnetManodui()"><div id="al-carnets"></div><div id="al-carnet"></div>`;
+    if (carnetManodui) dessinerCarnetManodui(); else chercherCarnetManodui();
+  } else {
+    dessinerLivraisons();
+  }
+  majAlim();
+}
+
+function chercherCarnetManodui() {
+  const zone = document.getElementById("al-carnets"), champ = document.getElementById("al-cherche");
+  if (!zone || !champ) return;
+  const cherche = champ.value.replace(/\s+/g, " ").trim().toLowerCase();
+  if (!cherche) { zone.innerHTML = ""; return; }
+  const trouves = listeAlim().infos.manodui.filter(c => String(c.numero_carnet).includes(cherche) || c.nom.toLowerCase().includes(cherche)).slice(0, 12);
+  zone.innerHTML = trouves.length ? "<table>" + trouves.map(c => `<tr><td>Carnet ${echapper(c.numero_carnet)} — ${echapper(c.nom)}</td><td style="text-align:right;"><button class="secondaire" style="width:auto; margin:0; padding:8px 14px;" onclick="choisirCarnetManodui(${c.numero_carnet})">Choisir</button></td></tr>`).join("") + "</table>"
+    : `<p class="petit">Aucun carnet ordinaire actif ne correspond.</p>`;
+}
+
+function choisirCarnetManodui(numero) {
+  carnetManodui = listeAlim().infos.manodui.find(c => c.numero_carnet === numero) || null;
+  panierAlim = {};
+  document.getElementById("al-carnets").innerHTML = "";
+  dessinerCarnetManodui();
+  majAlim();
+}
+
+function dessinerCarnetManodui() {
+  const c = carnetManodui, zone = document.getElementById("al-carnet");
+  if (!c || !zone) return;
+  const empeche = c.bloquant.concat(c.conditions);
+  const enAttente = alimLocales.concat(lire("alim_serveur", [])).some(a => a.nature === "manodui" && (a.detail || {}).numero_carnet === c.numero_carnet && !["refuse", "erreur", "importe"].includes(a.statut_import));
+  let html = `<p style="margin-top:12px;">Carnet <b>${echapper(c.numero_carnet)}</b> — ${echapper(c.nom)}</p>`;
+  if (enAttente) html += `<p class="erreur">Une demande de Manɔɖui pour ce carnet attend déjà la réponse de Core.</p>`;
+  else if (empeche.length) html += `<div class="erreur">${empeche.map(m => `<div>• ${echapper(m)}</div>`).join("")}</div><p class="petit">Pas de Manɔɖui sur la tablette. Seule l'administratrice peut faire une exception, dans Core.</p>`;
+  else {
+    const agents = lire("agents", []);
+    html += (c.mise_imposee ? `<p>Mise : <b>${francs(c.mise)}</b> par jour.</p>`
+      : `<label for="al-mise" style="display:block; margin-top:12px; font-weight:600;">Mise que le client versera chaque jour</label><input id="al-mise" type="text" inputmode="numeric" autocomplete="off" oninput="majAlim()">`)
+      + `<p class="petit" id="al-plafond"></p>${dessinerPanier()}
+      <label for="al-agent" style="display:block; margin-top:12px; font-weight:600;">Qui remet les produits ?</label>
+      <select id="al-agent" style="${STYLE_LISTE}"><option value="">Le client les prend au bureau</option>${agents.map(a => `<option value="${echapper(a.code_agent)}">L'agent ${echapper(a.nom)} (${echapper(a.code_agent)}) les livre</option>`).join("")}</select>`;
+  }
+  html += `<button class="secondaire" onclick="carnetManodui = null; dessinerAlim();">Choisir un autre carnet</button>`;
+  zone.innerHTML = html;
+}
+
+function miseManodui() {
+  if (!carnetManodui) return 0;
+  if (carnetManodui.mise_imposee) return carnetManodui.mise;
+  const champ = document.getElementById("al-mise");
+  const texte = champ ? champ.value.replace(/[^0-9]/g, "") : "";
+  return texte ? parseInt(texte, 10) : 0;
+}
+
+function peutDemanderManodui() {
+  const c = carnetManodui;
+  return c && !c.bloquant.length && !c.conditions.length && document.getElementById("al-agent");
+}
+
+function dessinerLivraisons() {
+  const liste = listeAlim(), zone = document.getElementById("al-zone");
+  const dejaFaites = new Set(alimLocales.concat(lire("alim_serveur", [])).filter(a => a.nature === "livraison" && a.statut_import !== "erreur").map(a => `${a.detail.genre}-${a.detail.id}`));
+  const lignes = liste.infos.livraisons.filter(l => !dejaFaites.has(`${l.genre}-${l.id}`));
+  zone.innerHTML = `<h2>Livraisons des agents</h2><p class="petit">Des produits confiés à un agent pour le client. Quand le client les a reçus, touche « Livré ». S'il ne les a pas pris, l'agent les rapporte : « Refuser ».</p>`
+    + (lignes.length ? "<table>" + lignes.map(l => `<tr><td>${l.genre === "mafle" ? "Maƒle" : "Manɔɖui"} — carnet ${echapper(l.numero_carnet)} (${echapper(l.nom)})
+        <div class="petit" style="margin:0;">${echapper(l.articles)} · agent ${echapper(l.agent)} · ${FORMAT_JOUR_COURT.format(new Date(l.date))}</div></td>
+        <td class="montant">${francs(l.montant)}<button style="display:block; width:auto; margin:6px 0 0 auto; padding:8px 14px; font-size:15px;" onclick="faireLivraison('${l.genre}', ${l.id}, 'confirmer')">Livré</button>
+        ${l.refusable ? `<button class="secondaire" style="display:block; width:auto; margin:6px 0 0 auto; padding:8px 14px; font-size:15px;" onclick="faireLivraison('${l.genre}', ${l.id}, 'refuser')">Refuser</button>` : ""}</td></tr>`).join("") + "</table>"
+      : `<p class="petit">Aucune livraison en attente.</p>`);
+}
+
+function majAlim() {
+  const bouton = document.getElementById("al-valider"), total = document.getElementById("al-total");
+  const montant = totalDuPanier();
+  if (total) total.textContent = `Total : ${francs(montant)}`;
+  bouton.disabled = false;
+  if (modeAlim === "livraisons" || !listeAlim() || (modeAlim === "manodui" && !peutDemanderManodui())) { bouton.className = "cache"; return; }
+  bouton.className = "";
+  const manque = produitQuiManque(), message = document.getElementById("al-message");
+  message.textContent = manque ? `Pas assez de « ${manque} » en stock.` : "";
+  if (modeAlim === "vente") bouton.textContent = `Le client a payé ${francs(montant)}`;
+  if (modeAlim === "mafle") {
+    const reste = mafleRetrait.total_paye - montant;
+    bouton.textContent = reste >= 0 ? `Remettre les produits et rendre ${francs(reste)}` : `Remettre les produits : le client paie ${francs(-reste)}`;
+  }
+  if (modeAlim === "manodui") {
+    const mise = miseManodui(), plafond = mise * (listeAlim().infos.mises_par_page || 30), p = document.getElementById("al-plafond");
+    if (p) p.textContent = mise ? `Au plus ${francs(plafond)} de produits (une page de mises).` : "";
+    if (mise && montant > plafond) message.textContent = `Trop cher : au plus ${francs(plafond)} pour une mise de ${francs(mise)}.`;
+    bouton.textContent = "Envoyer la demande à Core";
+    if (!mise || montant > plafond) bouton.disabled = true;
+  }
+  if (!montant || manque) bouton.disabled = true;
+}
+
+function nomsDuPanier() {
+  const articles = Object.fromEntries(articlesDuMode().map(a => [a.id, a]));
+  return lignesDuPanier().map(([id, n]) => ({ article: `${articles[id].produit} (${articles[id].libelle})`, nombre: n, prix: prixAlim(articles[id]), montant: prixAlim(articles[id]) * n }));
+}
+
+async function validerAlim() {
+  if (alimEnCours) return;
+  if (modeAlim !== "manodui" && refusJourneeFermee()) return;
+  const montant = totalDuPanier(), lignes = lignesDuPanier();
+  if (!montant || produitQuiManque()) return;
+  const maintenant = new Date().toISOString();
+  let ligne;
+  if (modeAlim === "vente") {
+    if (!confirm(`Le client a bien payé ${francs(montant)} ?`)) return;
+    const client = document.getElementById("al-client").value.replace(/\s+/g, " ").trim();
+    ligne = { id_local: genererUUID(), nature: "vente", montant, detail: { lignes, client }, fait_le: maintenant, envoye: false,
+      recu: { genre: "alim", client, lignes: nomsDuPanier() } };
+  } else if (modeAlim === "mafle") {
+    const reste = mafleRetrait.total_paye - montant;
+    if (!confirm(reste >= 0 ? `Remettre ${francs(montant)} de produits et rendre ${francs(reste)} au client ?` : `Remettre ${francs(montant)} de produits ? Le client paie encore ${francs(-reste)}.`)) return;
+    ligne = { id_local: genererUUID(), nature: "mafle", montant, detail: { retrait_id_local: mafleRetrait.id_local, numero_carnet: mafleRetrait.numero_carnet, lignes }, fait_le: maintenant, envoye: false,
+      recu: { genre: "mafle", client: mafleRetrait.nom_client, numero_carnet: mafleRetrait.numero_carnet, retrait: mafleRetrait.total_paye, lignes: nomsDuPanier() } };
+  } else {
+    const mise = miseManodui(), code = document.getElementById("al-agent").value;
+    ligne = { id_local: genererUUID(), nature: "manodui", montant, fait_le: maintenant, envoye: false,
+      detail: { numero_carnet: carnetManodui.numero_carnet, nom: carnetManodui.nom, lignes, mise: carnetManodui.mise_imposee ? null : mise, code_agent: code, articles: nomsDuPanier() } };
+  }
+  alimEnCours = true;
+  document.getElementById("al-valider").disabled = true;
+  try {
+    await stockerAlim(ligne);            // garde dans la tablette AVANT tout envoi
+    alimLocales = utiles(await listerAlim());
+    if (ligne.nature === "mafle") mafleRetrait = null;
+    panierAlim = {};
+    carnetManodui = null;
+    montrerConfirmationAlim(ligne, true);
+    await synchroniser();
+  } finally {
+    alimEnCours = false;
+  }
+}
+
+function texteDuMafle(a) {
+  const reste = a.recu.retrait - a.montant;
+  return reste > 0 ? `Rends ${francs(reste)} au client.` : (reste < 0 ? `Le client paie encore ${francs(-reste)}.` : "Rien à rendre.");
+}
+
+function montrerConfirmationAlim(a, nouveau) {
+  document.getElementById("al-carte").className = "carte cache";
+  document.getElementById("al-confirmation").className = "carte";
+  const signe = document.getElementById("al-confirmation-signe"), recu = document.getElementById("al-confirmation-recu");
+  signe.textContent = "✓";
+  signe.style.color = "#0D581A";
+  document.getElementById("al-recu-message").textContent = "";
+  if (a.nature === "manodui") {
+    signe.textContent = "…";
+    signe.style.color = "#7A4B00";
+    document.getElementById("al-confirmation-texte").textContent = `Demande de Manɔɖui envoyée : carnet ${a.detail.numero_carnet}, ${francs(a.montant)}.`;
+    document.getElementById("al-confirmation-consigne").textContent = "NE DONNE PAS ENCORE LES PRODUITS. Attends la réponse de Core dans « Aujourd'hui » : si c'est accepté, imprime le contrat et fais-le signer.";
+    document.getElementById("al-confirmation-detail").textContent = "Core répond à son prochain passage (toutes les 15 minutes, ou tout de suite avec « Recevoir les remises de la tablette »).";
+    recu.className = "cache";
+    recuAlimOuvert = null;
+  } else {
+    document.getElementById("al-confirmation-texte").textContent = a.nature === "mafle" ? `Carnet ${a.recu.numero_carnet} : ${francs(a.montant)} de produits remis.` : `${francs(a.montant)} encaissés.`;
+    document.getElementById("al-confirmation-consigne").textContent = a.nature === "mafle" ? texteDuMafle(a) : "";
+    document.getElementById("al-confirmation-detail").textContent = nouveau ? "Enregistré sur la tablette, envoi à Core en cours…" : "Déjà enregistré : ici, tu renvoies seulement le reçu.";
+    recu.className = "";
+    preparerRecuAlim(a, nouveau);
+  }
+  montrerFiche("al-confirmation");
+  afficherHistoriqueAlim();
+}
+
+function recuDAlim(a) { return { id_local: a.id_local, fait_le: a.fait_le, nom_client: a.recu.client || "", numero_carnet: a.recu.numero_carnet || null, total_paye: a.montant, recu: a.recu }; }
+
+async function preparerRecuAlim(a, nouveau = false) {
+  const r = recuDAlim(a);
+  recuAlimOuvert = r;
+  fichierRecuAlim = null;
+  dessinerApercu(r, "al-recu-image");
+  const qui = r.numero_carnet ? `carnet_${r.numero_carnet}` : (r.nom_client ? r.nom_client.replace(/\W+/g, "_") : "comptant");
+  const fichier = await pdfDesRecus([r], `recu_IMJ_alimentation_${qui}_${jourDuBureau(new Date(r.fait_le))}_${a.id_local.slice(0, 4)}.pdf`);
+  if (recuAlimOuvert === r) fichierRecuAlim = fichier;
+  if (nouveau) garderDansLaTablette(fichier);
+}
+
+function partagerRecuAlim() { return partagerFichier(fichierRecuAlim, "al-recu-message"); }
+function montrerRecuAlim(a) { if (a && a.recu) { ouvrirPage("alimentation"); montrerConfirmationAlim(a, false); } }
+function revoirRecuAlim(idLocal) { montrerRecuAlim(alimLocales.find(a => a.id_local === idLocal)); }
+
+function fermerConfirmationAlim() {
+  recuAlimOuvert = null;
+  document.getElementById("al-confirmation").className = "carte cache";
+  if (modeAlim === "mafle") modeAlim = "vente";
+  dessinerAlim();
+}
+
+async function faireLivraison(genre, id, action) {
+  const l = listeAlim().infos.livraisons.find(x => x.genre === genre && x.id === id);
+  if (!l || alimEnCours) return;
+  let motif = "";
+  if (action === "refuser") {
+    if (genre === "mafle" && refusJourneeFermee()) return;
+    motif = (prompt(`Pourquoi refuser la livraison du carnet ${l.numero_carnet} ?${genre === "mafle" ? `\n\nL'agent rapporte les produits, et tu rends ${francs(l.montant)} au client.` : "\n\nL'agent rapporte les produits ; le Manɔɖui est annulé."}`) || "").replace(/\s+/g, " ").trim();
+    if (!motif) return;
+  } else if (!confirm(`Le client du carnet ${l.numero_carnet} a bien reçu ses produits ?`)) return;
+  alimEnCours = true;
+  try {
+    await stockerAlim({ id_local: genererUUID(), nature: "livraison", montant: action === "refuser" && genre === "mafle" ? l.montant : 0, fait_le: new Date().toISOString(), envoye: false,
+      detail: { genre, id, action, motif, numero_carnet: l.numero_carnet, nom: l.nom } });
+    alimLocales = utiles(await listerAlim());
+    dessinerAlim();
+    afficherHistoriqueAlim();
+    await synchroniser();
+  } finally {
+    alimEnCours = false;
+  }
+}
+
+function etatDAlim(l) {
+  if (l.nature !== "manodui") return etatDeLaRemise(l);
+  if (l.etat === "importe") return `<span class="etat-importe">ACCEPTÉ par Core : imprime le contrat, fais-le signer, puis remets les produits.</span>`;
+  if (l.etat === "refuse") return `<span class="etat-erreur">REFUSÉ : ne donne pas les produits.</span>${l.erreur ? `<div class="petit">${echapper(l.erreur)}</div>` : ""}`;
+  if (l.etat === "erreur") return etatDeLaRemise(l);
+  return `<span class="etat-envoye">${l.etat === "envoye" ? "attend la réponse de Core" : "pas encore envoyée"} : ne donne pas encore les produits</span>`;
+}
+
+function libelleAlim(l) {
+  const d = l.detail || {};
+  if (l.nature === "vente") return `Vente au comptant${d.client ? ` (${echapper(d.client)})` : ""}`;
+  if (l.nature === "mafle") return `Maƒle — carnet ${echapper(d.numero_carnet)}`;
+  if (l.nature === "manodui") return `Manɔɖui — carnet ${echapper(d.numero_carnet)}${d.nom ? ` (${echapper(d.nom)})` : ""}`;
+  return `Livraison ${d.genre === "mafle" ? "Maƒle" : "Manɔɖui"} ${d.action === "refuser" ? "refusée" : "confirmée"} — carnet ${echapper(d.numero_carnet || "")}`;
+}
+
+function afficherHistoriqueAlim() {
+  const zone = document.getElementById("al-historique");
+  if (!zone) return;
+  const aujourdHui = jourDuBureau(new Date()), serveur = lire("alim_serveur", []);
+  const parId = Object.fromEntries(serveur.map(s => [s.id_local, s]));
+  const etat = (s, local) => s ? ({ importe: "importe", erreur: "erreur", refuse: "refuse" }[s.statut_import] || "envoye") : (local.envoye ? "envoye" : "local");
+  const lignes = alimLocales.map(a => { const s = parId[a.id_local]; return { ...a, quand: Date.parse(a.fait_le), etat: etat(s, a), erreur: s ? s.erreur_import : null, resultat: s ? s.resultat : null }; })
+    .concat(serveur.filter(s => !alimLocales.some(a => a.id_local === s.id_local)).map(s => ({ ...s, quand: Date.parse(s.recu_le), etat: etat(s, s), erreur: s.erreur_import })))
+    .filter(l => jourDuBureau(new Date(l.quand)) === aujourdHui).sort((a, b) => b.quand - a.quand);
+  const bouton = (texte, action) => `<button class="secondaire" style="display:block; width:auto; margin:6px 0 0 auto; padding:8px 14px; font-size:15px;" onclick="${action}">${texte}</button>`;
+  zone.innerHTML = lignes.length
+    ? "<table>" + lignes.map(l => `<tr><td>${heureLisible(new Date(l.quand))} — ${libelleAlim(l)}<div class="petit" style="margin:0;">${etatDAlim(l)}</div></td>
+        <td class="montant">${l.nature === "livraison" && !l.montant ? "" : francs(l.montant)}${l.recu ? bouton("Reçu", `revoirRecuAlim('${echapper(l.id_local)}')`) : ""}${l.nature === "manodui" && l.etat === "importe" && l.resultat && l.resultat.contrat ? bouton("Contrat", `imprimerContrat('${echapper(l.resultat.contrat)}', '${echapper(l.id_local)}')`) : ""}</td></tr>`).join("") + "</table>"
+      : `<p class="petit">Rien en alimentation aujourd'hui sur cette tablette.</p>`;
+}
+
+// Le contrat Manɔɖui fait par Core (dans le stockage documents_caisse) : a imprimer et a faire signer.
+async function imprimerContrat(nom, idLocal) {
+  const message = document.getElementById("al-message");
+  try {
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/storage/v1/object/authenticated/documents_caisse/${encodeURIComponent(nom)}`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: enTetes().Authorization } }, 30000);
+    if (!reponse.ok) { alert("Le contrat n'a pas pu être téléchargé. Vérifie Internet, ou imprime-le dans Core."); return; }
+    const fichier = new File([await reponse.blob()], `contrat_IMJ_manodui_${idLocal.slice(0, 8)}.pdf`, { type: "application/pdf" });
+    garderDansLaTablette(fichier);
+    await partagerFichier(fichier, message.id);
+  } catch (erreur) {
+    alert("Pas d'Internet : le contrat n'a pas pu être téléchargé.");
+  }
+}
+
+function rafraichirAlim() {
+  afficherHistoriqueAlim();
+  if (pageOuverte.vue !== "alim" || document.getElementById("al-carte").className !== "carte") return;
+  if (modeAlim === "livraisons") dessinerLivraisons();
+  else if (!lignesDuPanier().length && !(modeAlim === "manodui" && carnetManodui)) dessinerAlim();   // jamais le panier qu'elle remplit
+  else majAlim();
+}
+
+// Le bouton « Maƒle » de la confirmation d'un retrait ordinaire du jour, si ce retrait n'a pas deja son Maƒle.
+function majBoutonMafle(r) {
+  const bouton = document.getElementById("ret-mafle");
+  const dejaFait = alimLocales.concat(lire("alim_serveur", [])).some(a => a.nature === "mafle" && (a.detail || {}).retrait_id_local === r.id_local && a.statut_import !== "erreur");
+  const possible = r && !r.recu.bloque && jourDuBureau(new Date(r.fait_le)) === jourDuBureau(new Date()) && !dejaFait && listeAlim();
+  bouton.className = possible ? "" : "cache";
+}
+
+function ouvrirMafle() {
+  if (!recuOuvert || refusJourneeFermee()) return;
+  mafleRetrait = { id_local: recuOuvert.id_local, numero_carnet: recuOuvert.numero_carnet, nom_client: recuOuvert.nom_client, total_paye: recuOuvert.total_paye };
+  ouvrirPage("alimentation");
+  ouvrirModeAlim("mafle");
+}
+
+async function envoyerLesAlim() {
+  if (!(await sessionValide())) return;
+  for (const a of await listerAlim()) {
+    if (a.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_alimentation_mobile`, {
+        method: "POST", headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({ id_local: a.id_local, nature: a.nature, montant: a.montant, detail: a.detail, fait_le: a.fait_le }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) {
+        a.envoye = true;
+        await stockerAlim(a);
+      } else {
+        if ([401, 403].includes(reponse.status)) sessionARefaire = true;
+        return;                                   // l'ordre compte : la suivante attend son tour
+      }
+    } catch (erreur) {
+      enLigne = false;
+      return;
+    }
+  }
+}
+
+async function telechargerAlim() {
+  if (!(await sessionValide())) return;
+  try {
+    const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_alimentation_liste_mobile?select=*`, { headers: enTetes() }, 15000);
+    enLigne = true;
+    if (!liste.ok) return;                        // le SQL n'est pas encore lance
+    const lignes = await liste.json();
+    if (Array.isArray(lignes) && lignes[0]) ecrire("alim_liste", lignes[0]);
+    const etats = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_alimentation_mobile?select=id_local,nature,montant,detail,fait_le,recu_le,statut_import,date_import,erreur_import,resultat&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (!etats.ok) return;
+    const operations = await etats.json();
+    if (Array.isArray(operations)) ecrire("alim_serveur", operations);
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+async function viderLesVieuxAlim() {
+  const maintenant = Date.now();
+  for (const a of await listerAlim()) {
+    const jours = a.recu ? JOURS_RECUS_GARDES : JOURS_GARDES;
+    if (a.envoye && Date.parse(a.fait_le) < maintenant - jours * 86400000) await supprimerAlim(a.id_local);
+  }
+}
+
 // ---- Les recus a imprimer : LE MEME RECU QUE CORE (recus.py et contrats.py), en PDF A4 -----
 // Copie client + « coupez ici » + copie IMJ. Si le recu change dans Core, il change aussi ici.
 // Le recu est une liste de traces en millimetres, ecrite en PDF (vrai texte) ou dessinee en apercu.
@@ -2521,7 +3009,8 @@ function copieDuRecu(r, y0, etiquette) {
   ecrire("Bè-Kpota Adidomé, non loin de l'EEPT d'Adidomé -- Tél : 92463539 -- imj.togo.officielle@gmail.com", 50, y0 + 11.5, 4.2, 8.5, { couleur: RECU_GRIS });
   ecrire(etiquette, 165, y0, 6, 9.5, { gras: true, couleur: RECU_TITRE, cote: "droite", l: 35 });
   traces.push({ genre: "trait", x1: 10, x2: 200, y: y0 + 20, e: 0.6, couleur: RECU_TITRE });
-  ecrire(vente ? "Reçu de Vente de Carnet" : (bloque ? "Reçu de Paiement - Carnet Bloqué" : "Reçu de Retrait"), 10, y0 + 23, 6, 12, { gras: true, couleur: RECU_TITRE, cote: "centre", l: 185 });
+  const titre = { alim: "Reçu de vente -- Alimentation", mafle: "Retrait payé en produits (Mafle)" }[r.recu.genre];
+  ecrire(titre || (vente ? "Reçu de Vente de Carnet" : (bloque ? "Reçu de Paiement - Carnet Bloqué" : "Reçu de Retrait")), 10, y0 + 23, 6, 12, { gras: true, couleur: RECU_TITRE, cote: "centre", l: 185 });
   ecrire(`Date d'émission : ${jour}`, 10, y0 + 29, 5, 9, { cote: "centre", l: 185 });
   let y = y0 + 36;
   const section = (t) => {
@@ -2534,7 +3023,37 @@ function copieDuRecu(r, y0, etiquette) {
     ecrire(valeur, 75, y, 5.2, gras ? 10.5 : 9.5, { gras });
     y += 5.2;
   };
-  if (vente) {
+  if (titre) {
+    // Comme generer_recu_vente_pdf et generer_recu_retrait_en_produits_pdf de Core (alimentation.py).
+    if (r.recu.genre === "mafle") {
+      section("Le retrait");
+      ligne("Client :", r.recu.client);
+      ligne("Carnet :", `n° ${r.recu.numero_carnet}`);
+      ligne("Montant du retrait :", `${r.recu.retrait} F`, true);
+    } else if (r.recu.client) {
+      section("Le client");
+      ligne("Client :", r.recu.client);
+    }
+    section(r.recu.genre === "mafle" ? "Les produits remis" : `Vente du ${jour}`);
+    const colonnes = [[15, 95, "Article", "gauche"], [110, 14, "Qté", "centre"], [124, 34, "Prix unitaire", "droite"], [158, 37, "Montant", "droite"]];
+    colonnes.forEach(([x, l, nom, cote]) => ecrire(nom, x, y, 5, 8.5, { gras: true, cote, l }));
+    y += 5;
+    traces.push({ genre: "trait", x1: 15, x2: 195, y, e: 0.2, couleur: RECU_GRIS });
+    const taille = r.recu.lignes.length > 9 ? 7.5 : 8.5, haut = r.recu.lignes.length > 9 ? 4 : 4.8;
+    for (const a of r.recu.lignes) {
+      [[a.article], [String(a.nombre)], [`${a.prix} F`], [`${a.montant} F`]].forEach(([v], i) => ecrire(v, colonnes[i][0], y, haut, taille, { cote: colonnes[i][3], l: colonnes[i][1] }));
+      y += haut;
+    }
+    traces.push({ genre: "trait", x1: 15, x2: 195, y, e: 0.2, couleur: RECU_GRIS });
+    const totalLigne = (nom, valeur) => { ecrire(nom, 15, y, 5.5, 9.5, { gras: true, cote: "droite", l: 143 }); ecrire(valeur, 158, y, 5.5, 9.5, { gras: true, cote: "droite", l: 37 }); y += 5.5; };
+    if (r.recu.genre === "mafle") {
+      totalLigne("TOTAL DES PRODUITS", `${r.total_paye} F`);
+      const reste = r.recu.retrait - r.total_paye;
+      totalLigne(reste > 0 ? "RESTE REMIS AU CLIENT EN ESPÈCES" : (reste < 0 ? "COMPLÉMENT PAYÉ PAR LE CLIENT" : "RESTE À RENDRE"), `${Math.abs(reste)} F`);
+    } else {
+      totalLigne("TOTAL PAYÉ", `${r.total_paye} F`);
+    }
+  } else if (vente) {
     // Comme recus._corps_recu_vente de Core, avec le client en plus (il est inscrit ici meme).
     section("Détails de la vente");
     ligne("Client :", r.nom_client);
@@ -2734,11 +3253,13 @@ function montrerRecuRetrait(r) {
   document.getElementById("ret-confirmation-texte").textContent = `${francs(r.total_paye)} payés à ${r.nom_client}.`;
   document.getElementById("ret-confirmation-detail").textContent = "Retrait déjà payé : ici, tu renvoies seulement le reçu.";
   preparerRecu(r);
+  majBoutonMafle(r);
   document.getElementById("ret-confirmation").scrollIntoView({ block: "start" });
 }
 
 function fermerConfirmationRetrait() {
   recuOuvert = null;
+  document.getElementById("ret-mafle").className = "cache";
   document.getElementById("ret-confirmation").className = "carte cache";
   document.getElementById("ret-recherche").focus();
 }
@@ -2766,10 +3287,13 @@ async function recusPasses(quoi) {
     return (await listerRetraits()).filter(r => r.recu).map(r => ({ objet: r, quand: r.fait_le, carnet: r.numero_carnet, nom: r.nom_client, montant: r.total_paye, quoi: r.recu.bloque ? "carnet bloqué" : "retrait" }));
   }
   const numeros = Object.fromEntries(lire("clients_serveur", []).map(s => [s.id_local, s.numero_carnet_assigne]));
+  if (quoi === "al") {
+    return (await listerAlim()).filter(a => a.recu).map(a => ({ objet: a, quand: a.fait_le, carnet: a.recu.numero_carnet || null, nom: a.recu.client || "", montant: a.montant, quoi: a.nature === "mafle" ? "Maƒle" : "vente alimentation" }));
+  }
   return (await listerClients()).filter(c => c.recu).map(c => ({ objet: c, quand: c.fait_le, carnet: numeros[c.id_local] || null, nom: `${c.nom} ${c.prenom || ""}`.trim(), montant: c.prix_paye, quoi: "vente de carnet" }));
 }
 
-let recusPassesAffiches = { ret: [], cl: [] };
+let recusPassesAffiches = { ret: [], cl: [], al: [] };
 
 async function afficherRecusPasses(quoi) {
   const zone = document.getElementById(`${quoi}-passe-liste`);
@@ -2793,7 +3317,7 @@ async function afficherRecusPasses(quoi) {
 
 function revoirRecuPasse(quoi, i) {
   const objet = recusPassesAffiches[quoi][i];
-  if (quoi === "ret") montrerRecuRetrait(objet); else montrerRecuVente(objet);
+  if (quoi === "ret") montrerRecuRetrait(objet); else if (quoi === "al") montrerRecuAlim(objet); else montrerRecuVente(objet);
 }
 
 function afficherHistoriqueRetraits() {
@@ -3098,15 +3622,21 @@ async function viderLesVieuxRetraits() {
   }
 }
 
+let synchroARefaire = false;
 async function synchroniser() {
-  if (synchroEnCours || !db) return;     // pas avant l'ouverture de la memoire de la tablette
+  if (!db) return;                       // pas avant l'ouverture de la memoire de la tablette
+  // Deja en cours : ce qui vient d'etre fait n'etait peut-etre pas dans cet envoi. On le refait juste apres,
+  // plutot que d'attendre le prochain passage (5 minutes).
+  if (synchroEnCours) { synchroARefaire = true; return; }
   synchroEnCours = true;
+  synchroARefaire = false;
   try {
     await envoyerLesClients();         // d'abord : Core les range avant tout le reste
     await envoyerLesRemises();
     await envoyerLesRetraits();
     await envoyerLesPaiements();
     await envoyerLesSorties();
+    await envoyerLesAlim();            // apres les retraits : un Maƒle se rattache a son retrait
     await envoyerLaJournee();          // en dernier : seulement quand tout le reste est parti
     await telechargerAgents();
     await telechargerEtatsDesRemises();
@@ -3116,20 +3646,24 @@ async function synchroniser() {
     await telechargerSorties();
     await telechargerJournee();
     await telechargerClients();
+    await telechargerAlim();
     await viderLesVieillesRemises();
     await viderLesVieuxRetraits();
     await viderLesVieuxPaiements();
     await viderLesVieillesSorties();
     await viderLaVieilleJournee();
     await viderLesVieuxClients();
+    await viderLesVieuxAlim();
     remisesLocales = utiles(await listerRemises());
     retraitsLocaux = utiles(await listerRetraits());
     paiementsLocaux = utiles(await listerPaiements());
     sortiesLocales = utiles(await listerSorties());
     journeeLocales = utiles(await listerJournee());
     clientsLocaux = utiles(await listerClients());
+    alimLocales = utiles(await listerAlim());
   } finally {
     synchroEnCours = false;
+    if (synchroARefaire) setTimeout(synchroniser, 0);
   }
   if (lire("session", null) && !document.getElementById("ecran-remise").classList.contains("cache")) {
     afficherListe();
@@ -3144,6 +3678,7 @@ async function synchroniser() {
     rafraichirSorties();      // la liste seulement : on ne refait pas le formulaire qu'elle remplit
     dessinerJournee(false);   // le resume et l'etat seulement : pas les billets qu'elle compte
     afficherHistoriqueClients();   // jamais la fiche qu'elle remplit
+    rafraichirAlim();              // ni le panier qu'elle remplit
   }
   afficherEtat();
 }
