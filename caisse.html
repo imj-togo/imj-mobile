@@ -377,6 +377,47 @@
       </div>
     </div>
 
+    <!-- 14. Les comptes : ouvrir, depot, retrait, virement, compte a terme -->
+    <div id="vue-cpt" class="cache">
+      <div class="colonnes">
+        <div>
+          <div class="carte">
+            <h2>Comptes</h2>
+            <div class="petit" id="cpt-info"></div>
+            <input id="cpt-recherche" placeholder="Numéro du compte, nom ou téléphone" autocomplete="off" oninput="dessinerComptes()">
+            <div id="cpt-liste"></div>
+            <button onclick="nouveauCompte()">Ouvrir un compte</button>
+          </div>
+          <div class="carte">
+            <h2>Papier</h2>
+            <button class="secondaire" onclick="demanderPapier('depot_compte_vierge', {}, 'cpt-papiers')">Fiche de dépôt sur compte (vierge)</button>
+            <div id="cpt-papiers"></div>
+            <div class="petit" id="cpt-papiers-message"></div>
+          </div>
+        </div>
+        <div>
+          <div class="carte cache" id="cpt-carte">
+            <div id="cpt-formulaire"></div>
+            <div class="erreur" id="cpt-message"></div>
+            <button id="cpt-valider" class="cache" onclick="validerCpt()"></button>
+            <button class="secondaire" onclick="fermerFormulaireCpt()">Annuler</button>
+          </div>
+          <div class="carte cache" id="cpt-confirmation" style="text-align:center;">
+            <div style="font-size:70px; color:#0D581A; line-height:1;">✓</div>
+            <p id="cpt-confirmation-texte" style="font-size:18px; margin-top:10px;"></p>
+            <p id="cpt-confirmation-consigne" style="margin-top:8px; font-weight:600;"></p>
+            <div class="petit" id="cpt-confirmation-detail"></div>
+            <button onclick="fermerConfirmationCpt()">Terminer</button>
+          </div>
+          <div class="carte">
+            <h2>Aujourd'hui sur les comptes</h2>
+            <div id="cpt-historique"></div>
+            <div class="petit" id="cpt-recu-message"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 10. Ma journee : la liste du jour de la caisse -->
     <div id="vue-mj" class="cache">
       <div class="carte">
@@ -574,7 +615,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.18-8";
+const VERSION_CAISSE = "2026.12.20-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -599,7 +640,7 @@ function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringif
 let db;
 function ouvrirBase() {
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open("imj_caisse", 10);
+    const requete = indexedDB.open("imj_caisse", 11);
     requete.onupgradeneeded = (e) => {
       const base = e.target.result;
       if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
@@ -614,6 +655,7 @@ function ouvrirBase() {
       if (!base.objectStoreNames.contains("fiches")) base.createObjectStore("fiches", { keyPath: "cle" });
       if (!base.objectStoreNames.contains("modifs")) base.createObjectStore("modifs", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("papiers")) base.createObjectStore("papiers", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("cpt")) base.createObjectStore("cpt", { keyPath: "id_local" });
     };
     requete.onsuccess = (e) => { db = e.target.result; resolve(); };
     requete.onerror = () => reject(requete.error);
@@ -691,6 +733,9 @@ function listerAlim() { return listerDansLOrdre("alim"); }
 function stockerFourn(ligne) { return ecrireDans("fourn", m => m.put(ligne)); }
 function supprimerFourn(idLocal) { return ecrireDans("fourn", m => m.delete(idLocal)); }
 function listerFourn() { return listerDansLOrdre("fourn"); }
+function stockerCpt(ligne) { return ecrireDans("cpt", m => m.put(ligne)); }
+function supprimerCpt(idLocal) { return ecrireDans("cpt", m => m.delete(idLocal)); }
+function listerCpt() { return listerDansLOrdre("cpt"); }
 function stockerTache(ligne) { return ecrireDans("taches", m => m.put(ligne)); }
 function supprimerTache(idLocal) { return ecrireDans("taches", m => m.delete(idLocal)); }
 function listerTaches() { return listerDansLOrdre("taches"); }
@@ -984,6 +1029,7 @@ async function rafraichirTout() {
   tachesLocales = utiles(await listerTaches());
   modifsLocales = utiles(await listerModifs());
   papiersLocaux = utiles(await listerPapiers());
+  cptLocales = utiles(await listerCpt());
   await chargerFiches();
   afficherListe();
   afficherHistorique();
@@ -1014,6 +1060,7 @@ const MENU = [
     { cle: "carnets_bloques", nom: "Carnets Bloqués", image: "🔒", vue: "retrait", bloque: true, titre: "Carnets Bloqués — payer à l'échéance" },
   ]],
   ["Comptes & Crédits", [
+    { cle: "comptes", nom: "Comptes", image: "🏧", vue: "cpt" },
     { cle: "credits", nom: "Crédits", image: "💰", vue: "paie", nature: "credit", titre: "Crédits — le client rembourse" },
     { cle: "remises_credit", nom: "Crédits à remettre", image: "🤝", vue: "sortie", titre: "Crédits à remettre" },
     { cle: "penalites", nom: "Pénalités", image: "⚠️", vue: "paie", nature: "penalite", titre: "Pénalités — le client paie" },
@@ -1044,7 +1091,7 @@ function dessinerMenu() {
 function ouvrirPage(cle) {
   pageOuverte = PAGES.find(p => p.cle === cle);
   dessinerMenu();
-  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap", "fc", "cli", "ag"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap", "fc", "cli", "ag", "cpt"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
   if (pageOuverte.vue === "retrait") {
     document.getElementById("ret-page").textContent = pageOuverte.titre;
     document.getElementById("ret-recherche").value = "";
@@ -1093,6 +1140,15 @@ function ouvrirPage(cle) {
     dessinerMaJournee();
   } else if (pageOuverte.vue === "rap") {
     dessinerRapport();
+  } else if (pageOuverte.vue === "cpt") {
+    document.getElementById("cpt-confirmation").className = "carte cache";
+    document.getElementById("cpt-recherche").value = "";
+    compteChoisi = null;
+    actionCpt = null;
+    dessinerComptes();
+    dessinerFormulaireCpt();
+    afficherHistoriqueCpt();
+    afficherPapiers();
   } else if (pageOuverte.vue === "fourn") {
     document.getElementById("fo-confirmation").className = "carte cache";
     fournChoisie = null;
@@ -1947,7 +2003,7 @@ function pasEncoreDansCore(le) {
   return somme("etats_serveur", remisesLocales, r => r.montant) + somme("paiements_serveur", paiementsLocaux, p => p.montant)
     - somme("retraits_serveur", retraitsLocaux, r => r.total_paye) + somme("sorties_serveur", sortiesLocales, argentDeLaSortie)
     + somme("clients_serveur", clientsLocaux, c => c.prix_paye) + somme("alim_serveur", alimLocales, argentAlim)
-    + somme("fourn_serveur", fournLocales, argentFourn);
+    + somme("fourn_serveur", fournLocales, argentFourn) + somme("cpt_serveur", cptLocales, argentCpt);
 }
 
 // Ce que l'operation change dans le tiroir : en plus ou en moins.
@@ -2451,7 +2507,7 @@ async function actualiserJournee() {
 // Envoye en dernier, et seulement quand tout le reste de la tablette est parti : Core range dans l'ordre.
 async function envoyerLaJournee() {
   if (!(await sessionValide())) return;
-  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn(), await listerTaches(), await listerModifs());
+  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn(), await listerCpt(), await listerTaches(), await listerModifs());
   if (autres.some(x => !x.envoye)) return;
   for (const ligne of await listerJournee()) {
     if (ligne.envoye) continue;
@@ -2501,7 +2557,7 @@ async function viderLaVieilleJournee() {
 }
 
 async function nombrePasEnvoyes() {
-  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn(), await listerTaches(), await listerModifs(), await listerPapiers());
+  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn(), await listerCpt(), await listerTaches(), await listerModifs(), await listerPapiers());
   return toutes.filter(x => !x.envoye).length;
 }
 
@@ -3032,7 +3088,7 @@ function dessinerAgents() {
 
 // ---- Les papiers demandes a Core ----
 const PAPIERS_AGENTS = [["collecte_vierge", "Fiche de collecte vierge"], ["rapport_vierge", "Rapport journalier vierge"], ["retrait_vierge", "Fiche de retrait vierge"],
-  ["autorisation_agent", "Autorisation retrait agent"], ["demande_retrait", "Demande de retrait (client)"], ["adhesion", "Fiche d'adhésion (compte)"],
+  ["autorisation_agent", "Autorisation retrait agent"], ["demande_retrait", "Demande de retrait (client)"], ["adhesion", "Fiche d'adhésion (compte)"], ["depot_compte_vierge", "Fiche de dépôt sur compte (vierge)"],
   ["demande_credit", "Demande de crédit"], ["accord_mineur", "Accord cotisation mineur"], ["etat_carnets", "État des carnets"], ["liste_clients", "Liste des clients"],
   ["etat_credits", "État des crédits"], ["liste_comptes", "Liste des comptes"], ["etat_bloques", "État des carnets bloqués"]];
 function nomDuPapier(genre) {
@@ -3069,13 +3125,13 @@ function afficherPapiers() {
     const e = etatDuPapier(p);
     return `<tr><td>${heureLisible(new Date(p.fait_le))} — ${echapper(p.titre)}<div class="petit" style="margin:0;">${e.texte}</div></td><td style="text-align:right;">${e.fichier ? `<button style="width:auto; margin:0; padding:8px 14px; font-size:15px; background:#0D581A;" onclick="ouvrirPapier('${echapper(p.id_local)}')">Ouvrir / envoyer</button>` : ""}</td></tr>`;
   }).join("") + "</table>" : `<p class="petit">Aucun papier demandé aujourd'hui sur cette tablette.</p>`;
-  for (const id of ["fc-papiers", "cli-papiers", "ag-papiers"]) { const zone = document.getElementById(id); if (zone) zone.innerHTML = html; }
+  for (const id of ["fc-papiers", "cli-papiers", "ag-papiers", "cpt-papiers"]) { const zone = document.getElementById(id); if (zone) zone.innerHTML = html; }
 }
 
 async function ouvrirPapier(idLocal) {
   const p = papiersLocaux.find(x => x.id_local === idLocal), e = p ? etatDuPapier(p) : null;
   if (!e || !e.fichier) return;
-  const idMessage = { fc: "fc-papiers-message", cli: "cli-papiers-message", ag: "ag-papiers-message" }[pageOuverte.vue] || "ag-papiers-message";
+  const idMessage = { fc: "fc-papiers-message", cli: "cli-papiers-message", ag: "ag-papiers-message", cpt: "cpt-papiers-message" }[pageOuverte.vue] || "ag-papiers-message";
   try {
     const reponse = await fetchAvecDelai(`${SUPABASE_URL}/storage/v1/object/authenticated/documents_caisse/${encodeURIComponent(e.fichier)}`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: enTetes().Authorization } }, 30000);
     if (!reponse.ok) { alert("Le papier n'a pas pu être téléchargé. Vérifie Internet, ou fais-le dans Core."); return; }
@@ -3523,6 +3579,411 @@ async function viderLesVieillesFourn() {
   const limite = Date.now() - JOURS_GARDES * 86400000;
   for (const f of await listerFourn()) {
     if (f.envoye && Date.parse(f.fait_le) < limite) await supprimerFourn(f.id_local);
+  }
+}
+
+// ======================= LES COMPTES (courant, epargne, a terme) ============================
+// Comme la page Comptes de Core (comptes.py) : ouvrir un compte, depot, retrait, virement, compte a terme
+// (retrait anticipe ou cloture a l'echeance). Core envoie les comptes, leurs soldes et les regles
+// (comptes_tablette.py) ; la tablette envoie ce qu'elle fait dans caisse_comptes_mobile. L'argent est
+// donne ou recu tout de suite ; Core range ensuite avec les memes regles, fait le recu et le depose ici.
+let cptLocales = [];
+let compteChoisi = null, actionCpt = null, cptEnCours = false, cptClientId = null;
+
+function listeCpt() { return lire("cpt_liste", null); }
+function reglesCpt() { const l = listeCpt(); return l ? l.infos.parametres : null; }
+function argentCpt(o) {
+  if (o.nature === "ouverture") return (o.montant || 0) + (o.frais || 0);
+  if (o.nature === "depot") return o.montant || 0;
+  if (["retrait", "anticipe", "echeance"].includes(o.nature)) return -(o.montant || 0);
+  return 0;
+}
+function cptEnAttente() {
+  const liste = listeCpt();
+  return pasDansLaListe("cpt_serveur", cptLocales, liste ? Date.parse(liste.updated_at) || 0 : 0).filter(x => x.statut_import !== "erreur");
+}
+function compteDuNumero(numero) { const l = listeCpt(); return (l && l.infos.comptes.find(c => c.numero === numero)) || null; }
+
+// Le solde de Core, plus ce que la tablette a fait sur ce compte et que Core n'a pas encore range.
+function soldeCpt(c) {
+  let solde = c.solde;
+  for (const o of cptEnAttente()) {
+    if (o.numero_compte === c.numero && o.nature === "depot") solde += o.montant;
+    if (o.numero_compte === c.numero && o.nature === "retrait") solde -= o.montant;
+    if (o.numero_compte === c.numero && o.nature === "virement") solde -= o.montant + (o.frais || 0);
+    if (o.numero_destination === c.numero && o.nature === "virement") solde += o.montant;
+  }
+  return solde;
+}
+function terminePasRange(c) { return cptEnAttente().some(o => o.numero_compte === c.numero && ["anticipe", "echeance"].includes(o.nature)); }
+function statutCpt(c) {
+  if (c.statut !== "actif") return "ferme";
+  const touche = cptEnAttente().some(o => o.numero_compte === c.numero && ["retrait", "virement"].includes(o.nature));
+  return touche && soldeCpt(c) === 0 ? "ferme" : "actif";
+}
+const NOMS_TYPE_CPT = { courant: "Courant", epargne: "Épargne", terme: "À terme" };
+const NOMS_MOUVEMENT_CPT = { depot: "Dépôt", retrait: "Retrait", virement_sortant: "Virement envoyé", virement_entrant: "Virement reçu", penalite_anticipee: "Pénalité (retrait anticipé)", interet_verse: "Intérêt", frais_entretien: "Frais d'entretien" };
+
+function dessinerComptes() {
+  const liste = listeCpt(), zone = document.getElementById("cpt-liste");
+  document.getElementById("cpt-info").textContent = liste ? `Liste de Core du ${FORMAT_JOUR_COURT.format(new Date(liste.updated_at))} à ${heureLisible(new Date(liste.updated_at))} : ${liste.infos.comptes.length} compte(s).` : "";
+  if (!liste) {
+    zone.innerHTML = `<p class="petit">La liste des comptes n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL des comptes doit avoir été lancé).</p>`;
+    return;
+  }
+  const t = simplifier(document.getElementById("cpt-recherche").value), n = chiffres(document.getElementById("cpt-recherche").value);
+  const trouves = liste.infos.comptes.filter(c => !t || String(c.numero).includes(t) || simplifier(c.nom).includes(t) || (n.length >= 3 && chiffres(c.telephone).includes(n)));
+  zone.innerHTML = trouves.length ? "<table>" + trouves.slice(0, 40).map(c => {
+    const ferme = statutCpt(c) !== "actif";
+    return `<tr${c.numero === compteChoisi ? ' style="background:#EAF1FC;"' : ""}><td><b>${c.numero}</b> — ${echapper(c.nom)}<div class="petit" style="margin:0;">${NOMS_TYPE_CPT[c.type] || c.type}${ferme ? " · fermé" : ""}${c.garantie ? ` · <span style="color:#B42318;">${echapper(c.garantie)}</span>` : ""}</div></td>
+      <td class="montant">${francs(soldeCpt(c))}${ferme ? "" : `<button class="secondaire" style="display:block; width:auto; margin:6px 0 0 auto; padding:8px 14px; font-size:15px;" onclick="choisirCompte(${c.numero})">Choisir</button>`}</td></tr>`;
+  }).join("") + "</table>" : `<p class="petit">${liste.infos.comptes.length ? "Aucun compte ne correspond." : "Aucun compte dans Core pour le moment."}</p>`;
+}
+
+function choisirCompte(numero) {
+  compteChoisi = numero;
+  actionCpt = null;
+  dessinerComptes();
+  dessinerFormulaireCpt();
+  montrerFiche("cpt-carte");
+}
+function nouveauCompte() {
+  compteChoisi = null;
+  actionCpt = "ouverture";
+  cptClientId = null;
+  dessinerComptes();
+  dessinerFormulaireCpt();
+  montrerFiche("cpt-carte");
+}
+function choisirActionCpt(action) { actionCpt = action; dessinerFormulaireCpt(); }
+function fermerFormulaireCpt() { compteChoisi = null; actionCpt = null; dessinerComptes(); dessinerFormulaireCpt(); }
+
+function champCpt(id, libelle, extra = "") {
+  return `<label for="${id}" style="display:block; margin-top:12px; font-weight:600;">${libelle}</label><input id="${id}" autocomplete="off" oninput="majCpt()" ${extra}>`;
+}
+function champMontantCpt(id, libelle) { return champCpt(id, libelle, 'type="text" inputmode="numeric"'); }
+
+// A terme : ce que Core verse (anticipe : 2 % de penalite ; echeance : avec l'interet, ou rien si reconduit).
+function versementTerme(c, nature) {
+  const r = reglesCpt(), solde = c.solde;
+  if (nature === "anticipe") return solde - Math.round(solde * r.penalite_anticipee);
+  return c.renouvellement_auto ? 0 : solde + Math.round(solde * (c.taux || 0));
+}
+
+function dessinerFormulaireCpt() {
+  const carte = document.getElementById("cpt-carte"), zone = document.getElementById("cpt-formulaire"), r = reglesCpt();
+  document.getElementById("cpt-confirmation").className = "carte cache";
+  const c = compteChoisi !== null ? compteDuNumero(compteChoisi) : null;
+  if (!r || (!c && actionCpt !== "ouverture")) { carte.className = "carte cache"; return; }
+  carte.className = "carte";
+  let html = "";
+  if (actionCpt === "ouverture") {
+    html = `<h2>Ouvrir un compte</h2>
+      <label style="display:flex; gap:10px; align-items:center; margin-top:8px;"><input type="checkbox" id="cpt-nouveau" style="width:auto;" onchange="dessinerClientCpt()"> Nouveau client (pas encore inscrit)</label>
+      <div id="cpt-client"></div>
+      <label for="cpt-type" style="display:block; margin-top:12px; font-weight:600;">Type de compte</label>
+      <select id="cpt-type" onchange="dessinerDureeCpt()"><option value="courant">Courant</option><option value="epargne">Épargne</option><option value="terme">À terme</option></select>
+      <div id="cpt-duree-zone"></div>
+      ${champMontantCpt("cpt-montant", "Dépôt initial (F) — 0 si rien")}
+      <p class="petit">Frais d'ouverture : <b>${francs(r.frais_ouverture)}</b>, encaissés en plus du dépôt.</p>
+      <div id="cpt-total" class="total"></div>`;
+    zone.innerHTML = html;
+    dessinerClientCpt();
+    dessinerDureeCpt();
+    return;
+  }
+  const solde = soldeCpt(c), garantie = c.garantie;
+  html = `<h2>Compte ${c.numero} — ${echapper(c.nom)}</h2>
+    <p>${NOMS_TYPE_CPT[c.type] || c.type} · solde <b>${francs(solde)}</b>${c.telephone ? ` · ${echapper(telephoneLisible(c.telephone))}` : ""}</p>
+    ${c.type === "terme" ? `<p class="petit">${c.duree_mois} mois à ${Math.round((c.taux || 0) * 100)} % · échéance le ${FORMAT_JOUR_COURT.format(new Date(c.echeance + "T12:00:00"))}${c.renouvellement_auto ? " · reconduit tout seul" : ""}</p>` : ""}
+    ${garantie ? `<p class="erreur">Ce compte est ${echapper(garantie)} : aucun argent ne peut en sortir.</p>` : ""}`;
+  if (terminePasRange(c)) {
+    zone.innerHTML = html + `<p class="erreur">Une opération sur ce compte attend Core : attends qu'elle soit rangée.</p>`;
+    document.getElementById("cpt-valider").className = "cache";
+    return;
+  }
+  const actions = c.type === "terme"
+    ? (jourDuBureau(new Date()) < c.echeance ? [["anticipe", "Retrait anticipé"]] : [["echeance", "Clôturer à l'échéance"]])
+    : [["depot", "Dépôt"], ["retrait", "Retrait"], ["virement", "Virement"]];
+  html += actions.map(([a, nom]) => `<button class="${actionCpt === a ? "" : "secondaire"}" onclick="choisirActionCpt('${a}')">${nom}</button>`).join("");
+  if (actionCpt === "depot" || actionCpt === "retrait") {
+    html += champMontantCpt("cpt-montant", actionCpt === "depot" ? "Montant déposé (F)" : "Montant retiré (F)")
+      + champCpt("cpt-tiers", actionCpt === "depot" ? "Nom du déposant, s'il n'est pas le titulaire (facultatif)" : "Nom de la personne, si ce n'est pas le titulaire")
+      + `<label style="display:flex; gap:10px; align-items:center; margin-top:12px;"><input type="checkbox" id="cpt-piece-autre" style="width:auto;" onchange="dessinerPieceCpt()"> Pièce différente de celle du titulaire</label><div id="cpt-piece"></div>`
+      + (actionCpt === "retrait" ? `<label style="display:flex; gap:10px; align-items:center; margin-top:12px;"><input type="checkbox" id="cpt-force" style="width:auto;" onchange="dessinerForceCpt()"> Retrait par un tiers : cas de force majeure</label><div id="cpt-force-zone"></div>` : "");
+  } else if (actionCpt === "virement") {
+    html += champMontantCpt("cpt-destination", "Numéro du compte qui reçoit") + champMontantCpt("cpt-montant", "Montant à virer (F)")
+      + `<p class="petit">Frais de virement : <b>${francs(r.frais_virement)}</b>, pris en plus sur ce compte. Aucun billet ne bouge : la caisse ne change pas.</p>`;
+  } else if (actionCpt === "anticipe" || actionCpt === "echeance") {
+    const verse = versementTerme(c, actionCpt);
+    html += actionCpt === "anticipe"
+      ? `<p>Capital ${francs(c.solde)} − pénalité ${Math.round(r.penalite_anticipee * 100)} % (${francs(c.solde - verse)}) : <b>à verser ${francs(verse)}</b>. Aucun intérêt.</p>`
+      : (c.renouvellement_auto
+        ? `<p>Le compte est reconduit pour ${c.duree_mois} mois : l'intérêt (${francs(Math.round(c.solde * (c.taux || 0)))}) s'ajoute au compte. <b>Rien à verser.</b></p>`
+        : `<p>Capital ${francs(c.solde)} + intérêt ${francs(verse - c.solde)} : <b>à verser ${francs(verse)}</b>. Le compte se ferme.</p>`);
+  }
+  html += c.mouvements.length ? `<h3 style="margin-top:16px;">Derniers mouvements</h3><table>` + c.mouvements.map(m => `<tr><td>${FORMAT_JOUR_COURT.format(new Date(m.date + "T12:00:00"))} — ${NOMS_MOUVEMENT_CPT[m.type] || echapper(m.type)}${m.par ? `<div class="petit" style="margin:0;">${echapper(m.par)}</div>` : ""}</td><td class="montant">${francs(m.montant)}</td></tr>`).join("") + "</table>" : "";
+  zone.innerHTML = html;
+  majCpt();
+}
+
+function dessinerPieceCpt() {
+  const zone = document.getElementById("cpt-piece");
+  const pieces = ((lire("clients_liste", null) || { infos: {} }).infos.pieces) || ["CNI", "Carte electeur", "Permis", "Passeport"];
+  zone.innerHTML = document.getElementById("cpt-piece-autre").checked
+    ? `<select id="cpt-piece-type">${pieces.map(p => `<option>${echapper(p)}</option>`).join("")}</select>${champCpt("cpt-piece-numero", "Numéro de la pièce présentée")}` : "";
+  majCpt();
+}
+function dessinerForceCpt() {
+  document.getElementById("cpt-force-zone").innerHTML = document.getElementById("cpt-force").checked ? champCpt("cpt-motif", "Motif du cas de force majeure (obligatoire)") : "";
+  majCpt();
+}
+function dessinerDureeCpt() {
+  const r = reglesCpt(), zone = document.getElementById("cpt-duree-zone");
+  zone.innerHTML = document.getElementById("cpt-type").value === "terme"
+    ? `<label for="cpt-duree" style="display:block; margin-top:12px; font-weight:600;">Durée</label><select id="cpt-duree" onchange="majCpt()">${r.durees_terme.map(d => `<option value="${d}">${d} mois — ${Math.round(r.taux_terme[String(d)] * 100)} %</option>`).join("")}</select>
+       <p class="petit">Minimum ${francs(r.montant_minimum_terme)}. Pas de dépôt ensuite ; retrait avant l'échéance : ${Math.round(r.penalite_anticipee * 100)} % de pénalité.</p>` : "";
+  majCpt();
+}
+function dessinerClientCpt() {
+  const zone = document.getElementById("cpt-client");
+  if (document.getElementById("cpt-nouveau").checked) {
+    cptClientId = null;
+    zone.innerHTML = champCpt("cpt-nom", "Nom") + champCpt("cpt-prenom", "Prénoms") + champCpt("cpt-telephone", "Téléphone", 'inputmode="tel"');
+  } else {
+    zone.innerHTML = champCpt("cpt-client-recherche", "Client : carnet, nom ou téléphone", 'oninput="chercherClientCpt()"') + `<div id="cpt-client-trouves"></div>`;
+  }
+  majCpt();
+}
+function chercherClientCpt() {
+  const zone = document.getElementById("cpt-client-trouves"), trouves = chercherClients(document.getElementById("cpt-client-recherche").value).slice(0, 6);
+  cptClientId = null;
+  zone.innerHTML = trouves.map(f => `<button class="secondaire" style="margin-top:6px; text-align:left;" onclick="prendreClientCpt(${f.id})">${echapper(nomDuClient(f))} <span class="petit">· ${echapper(telephoneLisible(f.telephone))}${f.carnets.length ? ` · carnet ${f.carnets.map(c => c.numero).join(", ")}` : ""}</span></button>`).join("");
+  majCpt();
+}
+function prendreClientCpt(id) {
+  cptClientId = id;
+  const f = ficheDuClient(id);
+  document.getElementById("cpt-client-trouves").innerHTML = `<p style="margin-top:8px;">Client choisi : <b>${echapper(nomDuClient(f))}</b> (n° ${id})</p>`;
+  majCpt();
+}
+function texteCpt(id) { const champ = document.getElementById(id); return champ ? champ.value.replace(/\s+/g, " ").trim() : ""; }
+
+// Les memes regles que comptes.py : la tablette refuse avant de donner ou de prendre l'argent.
+function refusCpt() {
+  const r = reglesCpt(), montant = nombreDuChamp("cpt-montant");
+  if (actionCpt === "ouverture") {
+    const type = document.getElementById("cpt-type").value;
+    if (document.getElementById("cpt-nouveau").checked) {
+      if (!texteCpt("cpt-nom") || !chiffres(texteCpt("cpt-telephone"))) return " ";
+      const tel = chiffres(texteCpt("cpt-telephone"));
+      const deja = fichesClients.find(f => chiffres(f.telephone) === tel);
+      if (deja) return `Ce téléphone est déjà celui de ${nomDuClient(deja)} (n° ${deja.id}) : décoche « Nouveau client » et choisis-le.`;
+    } else if (cptClientId === null) return " ";
+    if (type === "terme" && montant < r.montant_minimum_terme) return `Un compte à terme demande au moins ${francs(r.montant_minimum_terme)}.`;
+    return "";
+  }
+  const c = compteDuNumero(compteChoisi), solde = soldeCpt(c);
+  if (!actionCpt) return " ";
+  if (["retrait", "virement", "anticipe"].includes(actionCpt) && c.garantie) return "Compte donné en garantie d'un crédit X3 : rien ne peut en sortir.";
+  if (actionCpt === "echeance" && c.garantie && !c.renouvellement_auto) return "Compte donné en garantie d'un crédit X3 : rien ne peut en sortir.";
+  if (actionCpt === "depot") {
+    if (!montant) return " ";
+    if (c.type === "epargne" && montant < r.depot_minimum_epargne) return `Sur un compte épargne, le dépôt minimum est de ${francs(r.depot_minimum_epargne)}.`;
+  }
+  if (actionCpt === "retrait") {
+    if (!montant) return " ";
+    if (montant > solde) return `Solde insuffisant : ${francs(solde)} disponibles.`;
+    if (c.type === "epargne" && solde - montant > 0 && solde - montant < r.solde_minimum_epargne) return `Un compte épargne garde au moins ${francs(r.solde_minimum_epargne)} : retire tout (${francs(solde)}) pour le fermer, ou moins.`;
+    const force = document.getElementById("cpt-force").checked;
+    if (texteCpt("cpt-tiers") && !force) return "Un retrait par une autre personne n'est permis qu'en cas de force majeure : coche la case et écris le motif.";
+    if (force && !texteCpt("cpt-motif")) return "Écris le motif du cas de force majeure.";
+  }
+  if (actionCpt === "virement") {
+    const numero = nombreDuChamp("cpt-destination"), d = compteDuNumero(numero);
+    if (!numero || !montant) return " ";
+    if (numero === c.numero) return "C'est le même compte.";
+    if (!d || statutCpt(d) !== "actif") return `Le compte ${numero} n'existe pas ou n'est pas actif.`;
+    if (d.type === "terme") return "Un compte à terme ne reçoit pas de virement.";
+    if (montant + r.frais_virement > solde) return `Solde insuffisant : il faut ${francs(montant + r.frais_virement)} (frais compris), ${francs(solde)} disponibles.`;
+    const apres = solde - montant - r.frais_virement;
+    if (c.type === "epargne" && apres > 0 && apres < r.solde_minimum_epargne) return `Un compte épargne garde au moins ${francs(r.solde_minimum_epargne)} (il resterait ${francs(apres)}).`;
+    if (d.type === "epargne" && montant < r.depot_minimum_epargne) return `Un compte épargne reçoit au moins ${francs(r.depot_minimum_epargne)}.`;
+  }
+  const sortie = actionCpt === "retrait" ? montant : (["anticipe", "echeance"].includes(actionCpt) ? versementTerme(c, actionCpt) : 0);
+  if (sortie > caisseSelonCore()) return "Selon Core, il n'y a pas assez d'argent dans la caisse. Ne paie pas : appelle la directrice.";
+  return "";
+}
+
+function majCpt() {
+  const bouton = document.getElementById("cpt-valider"), message = document.getElementById("cpt-message"), r = reglesCpt();
+  if (!r) return;
+  const refus = refusCpt();
+  message.textContent = refus.trim();
+  bouton.className = actionCpt ? "" : "cache";
+  const montant = nombreDuChamp("cpt-montant"), c = compteChoisi !== null ? compteDuNumero(compteChoisi) : null;
+  if (actionCpt === "ouverture") {
+    document.getElementById("cpt-total").textContent = `Le client donne ${francs(montant + r.frais_ouverture)} (dépôt ${francs(montant)} + frais ${francs(r.frais_ouverture)}).`;
+    bouton.textContent = `Ouvrir le compte et encaisser ${francs(montant + r.frais_ouverture)}`;
+  } else if (actionCpt === "depot") bouton.textContent = `Encaisser le dépôt de ${francs(montant)}`;
+  else if (actionCpt === "retrait") bouton.textContent = `Payer le retrait de ${francs(montant)}`;
+  else if (actionCpt === "virement") bouton.textContent = `Virer ${francs(montant)} (frais ${francs(r.frais_virement)})`;
+  else if (c && ["anticipe", "echeance"].includes(actionCpt)) { const v = versementTerme(c, actionCpt); bouton.textContent = v ? `Payer ${francs(v)} et fermer le compte` : "Reconduire le compte"; }
+  bouton.disabled = !!refus;
+}
+
+async function validerCpt() {
+  if (cptEnCours || document.getElementById("cpt-valider").disabled || refusCpt()) return;
+  const r = reglesCpt(), montant = nombreDuChamp("cpt-montant"), c = compteChoisi !== null ? compteDuNumero(compteChoisi) : null;
+  const ligne = { id_local: genererUUID(), nature: actionCpt, nom: lire("nom_caissiere", "") || null, fait_le: new Date().toISOString(), envoye: false, montant: 0, frais: 0 };
+  let phrase = "", consigne = "";
+  if (actionCpt === "ouverture") {
+    const type = document.getElementById("cpt-type").value;
+    Object.assign(ligne, { type_compte: type, montant, frais: r.frais_ouverture, duree_mois: type === "terme" ? parseInt(document.getElementById("cpt-duree").value, 10) : null });
+    if (document.getElementById("cpt-nouveau").checked) ligne.nouveau_client = { nom: texteCpt("cpt-nom").toUpperCase(), prenom: texteCpt("cpt-prenom"), telephone: chiffres(texteCpt("cpt-telephone")) };
+    else ligne.client_id = cptClientId;
+    const qui = ligne.nouveau_client ? `${ligne.nouveau_client.nom} ${ligne.nouveau_client.prenom}`.trim() : nomDuClient(ficheDuClient(cptClientId));
+    ligne.titre = `Ouverture d'un compte ${NOMS_TYPE_CPT[type].toLowerCase()} — ${qui}`;
+    phrase = `${ligne.titre} : encaisser ${francs(montant + r.frais_ouverture)}`;
+    consigne = `Prends ${francs(montant + r.frais_ouverture)}. Le numéro du compte arrive quand Core a rangé, avec le reçu et l'attestation.`;
+  } else {
+    Object.assign(ligne, { numero_compte: c.numero, montant });
+    if (actionCpt === "depot" || actionCpt === "retrait") {
+      const tiers = texteCpt("cpt-tiers"), autre = document.getElementById("cpt-piece-autre").checked, force = actionCpt === "retrait" && document.getElementById("cpt-force").checked;
+      if (tiers || autre || force) ligne.mandataire = { nom: tiers || null, type_piece: autre ? document.getElementById("cpt-piece-type").value : null, numero_piece: autre ? texteCpt("cpt-piece-numero") || null : null, motif: force ? texteCpt("cpt-motif") : null };
+      ligne.titre = `${actionCpt === "depot" ? "Dépôt" : "Retrait"} compte ${c.numero} — ${c.nom}`;
+      phrase = `${ligne.titre} : ${francs(montant)}`;
+      consigne = actionCpt === "depot" ? `Prends ${francs(montant)}.` : `Donne ${francs(montant)} au client.`;
+    } else if (actionCpt === "virement") {
+      Object.assign(ligne, { numero_destination: nombreDuChamp("cpt-destination"), frais: r.frais_virement });
+      ligne.titre = `Virement du compte ${c.numero} vers le ${ligne.numero_destination}`;
+      phrase = `${ligne.titre} : ${francs(montant)} (frais ${francs(r.frais_virement)})`;
+      consigne = "Aucun billet ne bouge.";
+    } else {
+      ligne.montant = versementTerme(c, actionCpt);
+      ligne.titre = `${actionCpt === "anticipe" ? "Retrait anticipé" : "Échéance"} du compte à terme ${c.numero} — ${c.nom}`;
+      phrase = ligne.montant ? `${ligne.titre} : payer ${francs(ligne.montant)}` : `${ligne.titre} : reconduire`;
+      consigne = ligne.montant ? `Donne ${francs(ligne.montant)} au client.` : "Rien à donner.";
+    }
+  }
+  if (argentCpt(ligne) && refusJourneeFermee()) return;
+  if (!confirm(`${phrase} ?`)) return;
+  cptEnCours = true;
+  try {
+    await stockerCpt(ligne);              // garde dans la tablette AVANT tout envoi
+    cptLocales = utiles(await listerCpt());
+    document.getElementById("cpt-carte").className = "carte cache";
+    document.getElementById("cpt-confirmation").className = "carte";
+    document.getElementById("cpt-confirmation-texte").textContent = `${phrase}.`;
+    document.getElementById("cpt-confirmation-consigne").textContent = consigne;
+    document.getElementById("cpt-confirmation-detail").textContent = "Enregistré sur la tablette, envoi à Core en cours…";
+    compteChoisi = null;
+    actionCpt = null;
+    dessinerComptes();
+    afficherHistoriqueCpt();
+    montrerFiche("cpt-confirmation");
+    await synchroniser();
+    const apres = (await listerCpt()).find(x => x.id_local === ligne.id_local);
+    document.getElementById("cpt-confirmation-detail").textContent = apres && apres.envoye
+      ? "Envoyé. Core le range dès que l'ordinateur du bureau est allumé et connecté ; le reçu apparaît alors en bas de la page."
+      : "Pas d'Internet pour le moment : c'est gardé ici et partira tout seul.";
+  } finally {
+    cptEnCours = false;
+  }
+}
+function fermerConfirmationCpt() { document.getElementById("cpt-confirmation").className = "carte cache"; }
+
+function afficherHistoriqueCpt() {
+  const zone = document.getElementById("cpt-historique");
+  if (!zone) return;
+  const aujourdHui = jourDuBureau(new Date()), parId = Object.fromEntries(lire("cpt_serveur", []).map(s => [s.id_local, s]));
+  const lignes = cptLocales.filter(o => jourDuBureau(new Date(o.fait_le)) === aujourdHui).sort((a, b) => b.fait_le.localeCompare(a.fait_le));
+  zone.innerHTML = lignes.length ? "<table>" + lignes.map(o => {
+    const s = parId[o.id_local], etat = s ? ({ importe: "importe", erreur: "erreur" }[s.statut_import] || "envoye") : (o.envoye ? "envoye" : "local");
+    const resultat = (s && s.resultat) || {}, fichiers = resultat.fichiers || [];
+    const noms = o.nature === "ouverture" ? ["Reçu", "Attestation"] : ["Reçu"];
+    const boutons = fichiers.map((f, i) => `<button style="width:auto; margin:4px 0 0 6px; padding:8px 14px; font-size:15px; background:#0D581A;" onclick="ouvrirDocCpt('${echapper(o.id_local)}', ${i})">${noms[i] || "Papier"}</button>`).join("");
+    const argent = argentCpt(o);
+    return `<tr><td>${heureLisible(new Date(o.fait_le))} — ${echapper(o.titre || o.nature)}${resultat.numero ? `<div style="margin:0; font-weight:700;">Compte n° ${resultat.numero} : écris-le sur l'attestation et le livret.</div>` : ""}
+      <div class="petit" style="margin:0;">${etatDeLaRemise({ etat, erreur: s ? s.erreur_import : null })}</div></td>
+      <td class="montant">${argent ? (argent > 0 ? "+" : "−") + francs(Math.abs(argent)) : (o.montant ? francs(o.montant) : "")}${boutons ? `<div>${boutons}</div>` : ""}</td></tr>`;
+  }).join("") + "</table>" : `<p class="petit">Rien sur les comptes aujourd'hui sur cette tablette.</p>`;
+}
+
+// Le recu ou l'attestation faits par Core (dans le stockage documents_caisse).
+async function ouvrirDocCpt(idLocal, rang) {
+  const o = cptLocales.find(x => x.id_local === idLocal), s = lire("cpt_serveur", []).find(x => x.id_local === idLocal);
+  const nom = s && s.resultat && (s.resultat.fichiers || [])[rang];
+  if (!o || !nom) return;
+  try {
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/storage/v1/object/authenticated/documents_caisse/${encodeURIComponent(nom)}`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: enTetes().Authorization } }, 30000);
+    if (!reponse.ok) { alert("Le reçu n'a pas pu être téléchargé. Vérifie Internet, ou imprime-le dans Core."); return; }
+    const numero = (s.resultat.numero || o.numero_compte || "compte");
+    const fichier = new File([await reponse.blob()], `${rang === 1 ? "attestation" : "recu"}_IMJ_compte_${numero}_${jourDuBureau(new Date(o.fait_le))}.pdf`, { type: "application/pdf" });
+    if (!o.recu_garde || !o.recu_garde.includes(rang)) {
+      garderDansLaTablette(fichier);
+      o.recu_garde = (o.recu_garde || []).concat(rang);
+      await stockerCpt(o);
+    }
+    await partagerFichier(fichier, "cpt-recu-message");
+  } catch (erreur) {
+    alert("Pas d'Internet : le reçu n'a pas pu être téléchargé.");
+  }
+}
+
+function rafraichirCpt() {
+  afficherHistoriqueCpt();
+  if (pageOuverte.vue !== "cpt") return;
+  dessinerComptes();                       // la liste seulement : jamais le formulaire qu'elle remplit
+}
+
+async function envoyerLesCpt() {
+  if (!(await sessionValide())) return;
+  for (const o of await listerCpt()) {
+    if (o.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_comptes_mobile`, {
+        method: "POST", headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({ id_local: o.id_local, nature: o.nature, client_id: o.client_id ?? null, nouveau_client: o.nouveau_client || null, type_compte: o.type_compte || null,
+          numero_compte: o.numero_compte ?? null, numero_destination: o.numero_destination ?? null, montant: o.montant || 0, frais: o.frais || 0, duree_mois: o.duree_mois ?? null,
+          mandataire: o.mandataire || null, nom: o.nom, fait_le: o.fait_le }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) {
+        o.envoye = true;
+        await stockerCpt(o);
+      } else {
+        if ([401, 403].includes(reponse.status)) sessionARefaire = true;
+        return;                                   // l'ordre compte : la suivante attend son tour
+      }
+    } catch (erreur) {
+      enLigne = false;
+      return;
+    }
+  }
+}
+
+async function telechargerCpt() {
+  if (!(await sessionValide())) return;
+  try {
+    const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_comptes_liste_mobile?select=*`, { headers: enTetes() }, 15000);
+    enLigne = true;
+    if (!liste.ok) return;                        // le SQL n'est pas encore lance
+    const lignes = await liste.json();
+    if (Array.isArray(lignes) && lignes[0]) ecrire("cpt_liste", lignes[0]);
+    const etats = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_comptes_mobile?select=id_local,nature,numero_compte,numero_destination,montant,frais,fait_le,recu_le,statut_import,date_import,erreur_import,resultat&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (!etats.ok) return;
+    const operations = await etats.json();
+    if (Array.isArray(operations)) ecrire("cpt_serveur", operations);
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+async function viderLesVieuxCpt() {
+  const limite = Date.now() - JOURS_GARDES * 86400000;
+  for (const o of await listerCpt()) {
+    if (o.envoye && Date.parse(o.fait_le) < limite) await supprimerCpt(o.id_local);
   }
 }
 
@@ -4653,6 +5114,7 @@ async function synchroniser() {
     await envoyerLesSorties();
     await envoyerLesAlim();            // apres les retraits : un Maƒle se rattache a son retrait
     await envoyerLesFourn();
+    await envoyerLesCpt();
     await envoyerLesTaches();
     await envoyerLesModifs();
     await envoyerLesPapiers();
@@ -4667,6 +5129,7 @@ async function synchroniser() {
     await telechargerClients();
     await telechargerAlim();
     await telechargerFourn();
+    await telechargerCpt();
     await telechargerMaJournee();
     await telechargerFiches();
     await viderLesVieillesRemises();
@@ -4677,6 +5140,7 @@ async function synchroniser() {
     await viderLesVieuxClients();
     await viderLesVieuxAlim();
     await viderLesVieillesFourn();
+    await viderLesVieuxCpt();
     await viderLesVieillesTaches();
     await viderLesVieuxPapiers();
     remisesLocales = utiles(await listerRemises());
@@ -4690,6 +5154,7 @@ async function synchroniser() {
     tachesLocales = utiles(await listerTaches());
     modifsLocales = utiles(await listerModifs());
     papiersLocaux = utiles(await listerPapiers());
+    cptLocales = utiles(await listerCpt());
   } finally {
     synchroEnCours = false;
     if (synchroARefaire) setTimeout(synchroniser, 0);
@@ -4709,6 +5174,7 @@ async function synchroniser() {
     afficherHistoriqueClients();   // jamais la fiche qu'elle remplit
     rafraichirAlim();              // ni le panier qu'elle remplit
     rafraichirFourn();
+    rafraichirCpt();
     rafraichirMaJournee();
     rafraichirConsultation();
   }
