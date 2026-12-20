@@ -615,7 +615,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.20-1";
+const VERSION_CAISSE = "2026.12.20-2";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -657,8 +657,19 @@ function ouvrirBase() {
       if (!base.objectStoreNames.contains("papiers")) base.createObjectStore("papiers", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("cpt")) base.createObjectStore("cpt", { keyPath: "id_local" });
     };
-    requete.onsuccess = (e) => { db = e.target.result; resolve(); };
+    requete.onsuccess = (e) => {
+      db = e.target.result;
+      // Une nouvelle version s'ouvre ailleurs (autre onglet, appli installee) : celle-ci se ferme et se recharge,
+      // sinon la nouvelle attendrait sans fin et la page resterait bloquee.
+      db.onversionchange = () => { db.close(); location.reload(); };
+      resolve();
+    };
     requete.onerror = () => reject(requete.error);
+    // Une ANCIENNE version de la page est encore ouverte ailleurs et ne sait pas se fermer seule.
+    requete.onblocked = () => {
+      document.getElementById("reglage-message").textContent = "";
+      alert("La caisse est encore ouverte ailleurs dans l'ancienne version (un autre onglet, ou l'appli installée).\n\nFerme-la complètement (glisse-la hors des applis récentes), puis rouvre la caisse une seule fois.");
+    };
   });
 }
 function stockerRemise(remise) {
