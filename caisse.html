@@ -112,8 +112,12 @@
       <form onsubmit="entrer(); return false;">
         <input type="password" id="verrou-mdp" placeholder="Mot de passe" autocomplete="off">
         <button id="verrou-bouton">Entrer</button>
+        <select id="verrou-qui" class="cache" style="width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:16px;"></select>
+        <button type="button" class="secondaire" id="verrou-pointer" onclick="pointerCaissiere()">Pointer mon arrivée</button>
       </form>
       <div class="erreur" id="verrou-message"></div>
+      <div id="verrou-pointage" style="color:#0D581A; font-weight:700; margin-top:8px;"></div>
+      <p class="petit">Caissière : pour pointer ton arrivée, tape le mot de passe, puis « Pointer mon arrivée ». Un seul pointage par jour. (Les agents pointent sur le téléphone du bureau.)</p>
     </div>
   </section>
 
@@ -444,7 +448,7 @@
     <div id="vue-pres" class="cache">
       <div class="carte">
         <h2>Présence des agents</h2>
-        <p class="petit">Les agents pointent sur le téléphone posé à l'entrée du bureau. Toi aussi : ta propre arrivée se pointe sur ce téléphone, pas ici.</p>
+        <p class="petit">Les agents pointent sur le téléphone posé à l'entrée du bureau. Toi, la caissière, tu pointes à l'accueil de la tablette : bouton « Sortir », le mot de passe, puis « Pointer mon arrivée ».</p>
         <div class="petit" id="pr-info"></div>
         <label for="pr-jour" style="display:block; margin-top:8px; font-weight:600;">Jour</label>
         <select id="pr-jour" style="width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:10px;" onchange="dessinerPresence()"></select>
@@ -661,7 +665,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.21-1";
+const VERSION_CAISSE = "2026.12.21-2";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -913,12 +917,66 @@ async function sortir() {
   document.getElementById("ret-recherche").value = "";
   document.getElementById("ret-resultats").innerHTML = "";
   ecrire("verrou", true);
+  document.getElementById("verrou-pointage").textContent = document.getElementById("verrou-message").textContent = "";
   afficherEcran("verrou");
   const enAttente = await nombrePasEnvoyes();
   document.getElementById("verrou-attente").textContent = enAttente
     ? `${enAttente} opération(s) pas encore envoyée(s) : laisse la tablette allumée et connectée à Internet.`
     : "Tout est envoyé : tu peux éteindre la tablette.";
   synchroniser();
+}
+
+// "" si le mot de passe de la tablette est le bon (avec ou sans Internet), sinon le message a montrer.
+async function refusDuMotDePasse(motDePasse) {
+  let resultat = await connecter(motDePasse);
+  if (resultat === "hors_ligne") {
+    const garde = lire("empreinte", null);
+    if (!garde) return "Pas de connexion Internet : il en faut une cette fois-ci pour revenir.";
+    resultat = (await empreinte(motDePasse, new Uint8Array(garde.sel))) === garde.valeur ? "ok" : "refuse";
+  }
+  return resultat === "ok" ? "" : "Mot de passe incorrect.";
+}
+
+// La caissiere pointe SON arrivee a l'accueil, comme sur l'ecran de connexion de Core (presence_tablette.py).
+function caissieresDuPointage() {
+  const liste = lire("pres_liste", null);
+  return (liste && liste.infos.caissieres) || [];
+}
+async function pointerCaissiere() {
+  const maintenant = new Date();       // l'heure ou elle touche le bouton, pas celle de la reponse du serveur
+  const champ = document.getElementById("verrou-mdp"), message = document.getElementById("verrou-message"), bouton = document.getElementById("verrou-pointer");
+  const fait = document.getElementById("verrou-pointage"), qui = document.getElementById("verrou-qui");
+  const motDePasse = champ.value;
+  message.textContent = fait.textContent = "";
+  const caissieres = caissieresDuPointage();
+  if (!caissieres.length) { message.textContent = "Core n'a pas encore envoyé la liste : pointe sur l'ordinateur cette fois-ci."; return; }
+  if (caissieres.length > 1 && !qui.value) {
+    qui.innerHTML = `<option value="">— Qui es-tu ? —</option>` + caissieres.map(c => `<option value="${c.agent_id}">${echapper(c.nom)} (${echapper(c.code)})</option>`).join("");
+    qui.className = "";
+    message.textContent = "Choisis ton nom, puis touche « Pointer mon arrivée ».";
+    return;
+  }
+  if (!motDePasse) { message.textContent = "Tape d'abord le mot de passe."; return; }
+  champ.value = "";
+  bouton.disabled = true;
+  try {
+    const refus = await refusDuMotDePasse(motDePasse);
+    if (refus) { message.textContent = refus; return; }
+    const moi = caissieres.length > 1 ? caissieres.find(c => String(c.agent_id) === qui.value) : caissieres[0];
+    const jour = jourDuBureau(maintenant), connue = (lire("pres_liste", null).infos.jours[jour] || []).find(l => l.agent_id === moi.agent_id);
+    const ici = presLocales.find(x => x.agent_id === moi.agent_id && jourDuBureau(new Date(x.fait_le)) === jour && etatPresence(x).texte !== "refusée");
+    if ((connue && connue.arrivee) || ici) {
+      message.textContent = `${moi.nom} : arrivée déjà pointée aujourd'hui à ${ici ? heureLisible(new Date(ici.fait_le)) : connue.arrivee}. Un seul pointage par jour.`;
+      return;
+    }
+    await stockerPres({ id_local: genererUUID(), agent_id: moi.agent_id, code: moi.code, nom_agent: moi.nom, motif: "pointage à l'accueil de la tablette", nom: moi.nom,
+      fait_le: maintenant.toISOString(), heure_appareil: maintenant.toISOString(), envoye: false });
+    presLocales = utiles(await listerPres());
+    qui.className = "cache";
+    qui.innerHTML = "";
+    fait.textContent = `Bonjour ${moi.nom}. Arrivée notée à ${heureLisible(maintenant)}.`;
+    synchroniser();
+  } finally { bouton.disabled = false; }
 }
 
 async function entrer() {
@@ -929,13 +987,8 @@ async function entrer() {
   if (!motDePasse) { message.textContent = "Tape le mot de passe."; return; }
   bouton.disabled = true;
   try {
-    let resultat = await connecter(motDePasse);
-    if (resultat === "hors_ligne") {
-      const garde = lire("empreinte", null);
-      if (!garde) { message.textContent = "Pas de connexion Internet : il en faut une cette fois-ci pour revenir."; return; }
-      resultat = (await empreinte(motDePasse, new Uint8Array(garde.sel))) === garde.valeur ? "ok" : "refuse";
-    }
-    if (resultat !== "ok") { message.textContent = "Mot de passe incorrect."; return; }
+    const refus = await refusDuMotDePasse(motDePasse);
+    if (refus) { message.textContent = refus; return; }
     ecrire("verrou", false);
     afficherEcran("remise");
     synchroniser();
