@@ -418,6 +418,28 @@
       </div>
     </div>
 
+    <!-- 15. Saisies du telephone : la journee d'un agent sur son telephone -->
+    <div id="vue-sai" class="cache">
+      <div class="carte">
+        <h2>Saisies du téléphone</h2>
+        <p class="petit">Toutes les mises qu'un agent a saisies sur son téléphone ce jour-là, comme une fiche : enregistrées et refusées.</p>
+        <div class="petit" id="sai-info"></div>
+        <label for="sai-jour" style="display:block; margin-top:8px; font-weight:600;">Jour</label>
+        <select id="sai-jour" style="width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:10px;" onchange="dessinerSaisies()"></select>
+        <label for="sai-agent" style="display:block; margin-top:8px; font-weight:600;">Agent</label>
+        <select id="sai-agent" style="width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:10px;" onchange="dessinerSaisies()"></select>
+        <div id="sai-contenu"></div>
+      </div>
+      <div class="carte">
+        <h2>Un autre jour</h2>
+        <p class="petit">Aujourd'hui et hier arrivent tout seuls. Pour un autre jour, demande-le à Core : il l'envoie à son prochain passage (toutes les 15 minutes, ou tout de suite avec « Recevoir les remises de la tablette »).</p>
+        <input id="sai-autre-jour" type="date">
+        <button class="secondaire" onclick="demanderSaisies()">Demander ce jour à Core</button>
+        <div class="erreur" id="sai-message"></div>
+        <div id="sai-demandes"></div>
+      </div>
+    </div>
+
     <!-- 10. Ma journee : la liste du jour de la caisse -->
     <div id="vue-mj" class="cache">
       <div class="carte">
@@ -615,7 +637,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.20-2";
+const VERSION_CAISSE = "2026.12.20-3";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -1062,6 +1084,7 @@ const MENU = [
     { cle: "vente_carnet", nom: "Vente de carnet", image: "🛍️", vue: "client" },
     { cle: "alimentation", nom: "Alimentation", image: "🛒", vue: "alim" },
     { cle: "rapport", nom: "Rapport du jour", image: "📊", vue: "rap" },
+    { cle: "saisies_mobile", nom: "Saisies du téléphone", image: "📱", vue: "sai" },
     { cle: "cloture_journee", nom: "Clôture de journée", image: "🔐", vue: "journee" },
   ]],
   ["Clients & Carnets", [
@@ -1102,7 +1125,7 @@ function dessinerMenu() {
 function ouvrirPage(cle) {
   pageOuverte = PAGES.find(p => p.cle === cle);
   dessinerMenu();
-  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap", "fc", "cli", "ag", "cpt"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap", "fc", "cli", "ag", "cpt", "sai"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
   if (pageOuverte.vue === "retrait") {
     document.getElementById("ret-page").textContent = pageOuverte.titre;
     document.getElementById("ret-recherche").value = "";
@@ -1151,6 +1174,9 @@ function ouvrirPage(cle) {
     dessinerMaJournee();
   } else if (pageOuverte.vue === "rap") {
     dessinerRapport();
+  } else if (pageOuverte.vue === "sai") {
+    document.getElementById("sai-message").textContent = "";
+    dessinerSaisies();
   } else if (pageOuverte.vue === "cpt") {
     document.getElementById("cpt-confirmation").className = "carte cache";
     document.getElementById("cpt-recherche").value = "";
@@ -3103,6 +3129,7 @@ const PAPIERS_AGENTS = [["collecte_vierge", "Fiche de collecte vierge"], ["rappo
   ["demande_credit", "Demande de crédit"], ["accord_mineur", "Accord cotisation mineur"], ["etat_carnets", "État des carnets"], ["liste_clients", "Liste des clients"],
   ["etat_credits", "État des crédits"], ["liste_comptes", "Liste des comptes"], ["etat_bloques", "État des carnets bloqués"]];
 function nomDuPapier(genre) {
+  if (genre === "saisies") return "Saisies du téléphone";
   const liste = lire("papiers_liste", null);
   return (liste && liste.infos.documents[genre]) || (PAPIERS_AGENTS.find(p => p[0] === genre) || [genre, genre])[1];
 }
@@ -3131,7 +3158,7 @@ function etatDuPapier(p) {
 
 function afficherPapiers() {
   const aujourdHui = jourDuBureau(new Date());
-  const lignes = papiersLocaux.filter(p => jourDuBureau(new Date(p.fait_le)) === aujourdHui).reverse();
+  const lignes = papiersLocaux.filter(p => p.genre !== "saisies" && jourDuBureau(new Date(p.fait_le)) === aujourdHui).reverse();
   const html = lignes.length ? "<table>" + lignes.map(p => {
     const e = etatDuPapier(p);
     return `<tr><td>${heureLisible(new Date(p.fait_le))} — ${echapper(p.titre)}<div class="petit" style="margin:0;">${e.texte}</div></td><td style="text-align:right;">${e.fichier ? `<button style="width:auto; margin:0; padding:8px 14px; font-size:15px; background:#0D581A;" onclick="ouvrirPapier('${echapper(p.id_local)}')">Ouvrir / envoyer</button>` : ""}</td></tr>`;
@@ -3209,7 +3236,14 @@ async function telechargerFiches() {
     for (const cle of Object.keys(locales)) if (!presentes.has(cle)) await supprimerFiche(cle);
     await chargerFiches();
     const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_documents_liste_mobile?select=*`, { headers: enTetes() }, 15000);
-    if (liste.ok) { const lignes = await liste.json(); if (Array.isArray(lignes) && lignes[0]) ecrire("papiers_liste", lignes[0]); }
+    if (liste.ok) {
+      const lignes = await liste.json();
+      if (Array.isArray(lignes)) {
+        const papiers = lignes.find(l => l.cle === "liste"), saisies = lignes.find(l => l.cle === "saisies");
+        if (papiers) ecrire("papiers_liste", papiers);
+        if (saisies) ecrire("saisies_liste", saisies);
+      }
+    }
     const modifs = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_clients_modifs_mobile?select=id_local,client_id,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
     if (modifs.ok) { const lignes = await modifs.json(); if (Array.isArray(lignes)) ecrire("modifs_serveur", lignes); }
     const papiers = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_documents_mobile?select=id_local,genre,recu_le,statut_import,date_import,erreur_import,resultat&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
@@ -3230,7 +3264,88 @@ function rafraichirConsultation() {
   if (pageOuverte.vue === "fc") { chercherFiche(); dessinerFiche(); }
   if (pageOuverte.vue === "cli") { if (clientEnModif === null) dessinerClients(); afficherModifs(); }      // jamais le formulaire qu'elle remplit
   if (pageOuverte.vue === "ag") dessinerAgents();
+  rafraichirSaisies();
 }
+
+// ======================= SAISIES DU TELEPHONE ================================================
+// Comme la page Saisies du telephone de Core (saisies_mobile.py) : la journee d'un agent sur son telephone.
+// Core envoie aujourd'hui et hier (ligne cle = 'saisies' de caisse_documents_liste_mobile) ; un autre jour
+// se demande a Core (demande de genre 'saisies'), qui met les donnees dans le resultat. Page a regarder.
+function saisiesDesJours() {
+  const jours = {}, liste = lire("saisies_liste", null);
+  for (const p of lire("papiers_serveur", [])) {
+    const d = p.genre === "saisies" && p.statut_import === "importe" && p.resultat && p.resultat.donnees;
+    if (d && d.jour) jours[d.jour] = d.agents;
+  }
+  if (liste) Object.assign(jours, liste.infos.jours);        // aujourd'hui et hier : toujours la liste la plus fraiche
+  return jours;
+}
+
+function dessinerSaisies() {
+  const jours = saisiesDesJours(), choixJour = document.getElementById("sai-jour"), choixAgent = document.getElementById("sai-agent"), zone = document.getElementById("sai-contenu");
+  const liste = lire("saisies_liste", null);
+  document.getElementById("sai-info").textContent = liste ? `Envoyé par Core le ${FORMAT_JOUR_COURT.format(new Date(liste.updated_at))} à ${heureLisible(new Date(liste.updated_at))}.` : "";
+  const dates = Object.keys(jours).sort().reverse();
+  if (!dates.length) {
+    choixJour.innerHTML = choixAgent.innerHTML = "";
+    zone.innerHTML = `<p class="petit">Les saisies ne sont pas encore arrivées (Core les envoie toutes les 15 minutes).</p>`;
+    return;
+  }
+  const jourGarde = choixJour.value, agentGarde = choixAgent.value;
+  choixJour.innerHTML = dates.map(d => `<option value="${d}">${FORMAT_JOUR_LONG.format(new Date(d + "T12:00:00"))}</option>`).join("");
+  if (dates.includes(jourGarde)) choixJour.value = jourGarde;
+  const agents = jours[choixJour.value] || {}, codes = Object.keys(agents);
+  choixAgent.innerHTML = codes.map(c => `<option value="${echapper(c)}">${echapper(agents[c].nom)} (${echapper(c)})</option>`).join("");
+  if (codes.includes(agentGarde)) choixAgent.value = agentGarde;
+  const a = agents[choixAgent.value];
+  if (!a) { zone.innerHTML = `<p class="petit">Aucun agent ce jour-là.</p>`; return; }
+  const t = a.totaux;
+  const tuile = (nom, nombre, montant, couleur = "#0B4FB3") => `<div style="flex:1 1 140px; border:1px solid #E1E7EF; border-radius:10px; padding:12px; text-align:center;"><div class="petit" style="margin:0;">${nom}</div><div style="font-size:19px; font-weight:700; color:${couleur};">${nombre} mise(s)<br>${francs(montant)}</div></div>`;
+  let html = a.erreur ? `<p class="erreur">${echapper(a.erreur)} : réessaie plus tard, ou regarde dans Core.</p>` : "";
+  if (t) html += `<div style="display:flex; flex-wrap:wrap; gap:8px; margin:10px 0;">${tuile("Saisi sur le téléphone", t.saisies, t.montant)}${tuile("Enregistré", t.enregistrees, t.montant_enregistre, "#0D581A")}${tuile("En erreur", t.en_erreur, t.montant_en_erreur, "#B42318")}${tuile("En attente / ignoré", t.autres, t.montant_autres, "#B54708")}</div>
+    <p class="petit">L'argent que l'agent rapporte couvre les mises enregistrées ET celles refusées par le bureau.</p>`;
+  const couleur = s => s === "erreur" ? "#B42318" : (s === "importe" ? "inherit" : "#B54708");
+  html += a.lignes.length ? "<table>" + a.lignes.map((l, i) => `<tr><td style="color:${couleur(l.statut)};${l.statut === "erreur" ? " font-weight:700;" : ""}">${i + 1}. ${echapper(l.heure)} — carnet ${echapper(l.numero_carnet)} · ${echapper(l.client)}
+      <div class="petit" style="margin:0;">${l.nombre_mise} × ${francs(l.montant_unitaire)} · ${echapper(l.etat)}${l.raison ? ` · ${echapper(l.raison)}` : ""}</div></td><td class="montant">${francs(l.montant)}</td></tr>`).join("") + "</table>"
+    : `<p class="petit">Aucune mise saisie sur le téléphone ce jour-là.</p>`;
+  const tr = a.traces || { supprimees: [], signalements: [] }, lignesTraces = [];
+  if (tr.avertissement) lignesTraces.push(`<p class="erreur">${echapper(tr.avertissement)}</p>`);
+  for (const s of tr.supprimees) lignesTraces.push(`<tr><td>SUPPRIMÉE à ${echapper(s.heure_suppression)} (saisie à ${echapper(s.heure_saisie)}) — carnet ${echapper(s.numero_carnet)} : ${s.nombre_mise} × ${francs(s.montant_unitaire)}${s.arrivee ? `<div class="erreur" style="margin:0;">ELLE EST QUAND MÊME ARRIVÉE AU BUREAU : à annuler dans Core si l'agent ne l'a pas prise</div>` : ""}</td><td class="montant">${francs(s.montant)}</td></tr>`);
+  for (const s of tr.signalements) lignesTraces.push(`<tr><td>ERREUR SIGNALÉE à ${echapper(s.heure)} — carnet ${echapper(s.numero_carnet)} : ${echapper(s.description)}</td><td class="montant">${francs(s.montant)}</td></tr>`);
+  html += `<h2 style="margin-top:16px;">Mises supprimées et erreurs signalées par l'agent</h2>
+    <p class="petit">Une mise supprimée n'est jamais arrivée au bureau. Une erreur signalée se corrige dans Core (Outils Admin).</p>`
+    + (lignesTraces.length ? lignesTraces.filter(x => x.startsWith("<p")).join("") + "<table>" + lignesTraces.filter(x => x.startsWith("<tr")).join("") + "</table>"
+      : `<p class="petit">Aucune mise supprimée et aucune erreur signalée ce jour-là.</p>`);
+  zone.innerHTML = html;
+  afficherDemandesSaisies();
+}
+
+// Un autre jour : demande a Core, qui l'envoie a son prochain passage.
+async function demanderSaisies() {
+  const jour = document.getElementById("sai-autre-jour").value, message = document.getElementById("sai-message");
+  message.textContent = "";
+  if (!jour) { message.textContent = "Choisis le jour."; return; }
+  if (jour > jourDuBureau(new Date())) { message.textContent = "Ce jour n'est pas encore passé."; return; }
+  await demanderPapier("saisies", { jour }, "sai-demandes", FORMAT_JOUR_COURT.format(new Date(jour + "T12:00:00")));
+  afficherDemandesSaisies();
+}
+function afficherDemandesSaisies() {
+  const zone = document.getElementById("sai-demandes");
+  if (!zone) return;
+  const aujourdHui = jourDuBureau(new Date());
+  const lignes = papiersLocaux.filter(p => p.genre === "saisies" && jourDuBureau(new Date(p.fait_le)) === aujourdHui).reverse();
+  zone.innerHTML = lignes.length ? "<table>" + lignes.map(p => {
+    const e = etatDuPapier(p), pret = e.texte === "prêt";
+    return `<tr><td>${heureLisible(new Date(p.fait_le))} — ${echapper(p.titre)}<div class="petit" style="margin:0;">${pret ? "arrivé : choisis ce jour dans la liste en haut" : e.texte}</div></td>${pret ? `<td style="text-align:right;"><button class="secondaire" style="width:auto; margin:0; padding:8px 14px; font-size:15px;" onclick="voirJourSaisies('${p.parametres.jour}')">Voir</button></td>` : "<td></td>"}</tr>`;
+  }).join("") + "</table>" : "";
+}
+function voirJourSaisies(jour) {
+  document.getElementById("sai-jour").innerHTML = `<option value="${jour}"></option>`;
+  document.getElementById("sai-jour").value = jour;
+  dessinerSaisies();
+  window.scrollTo(0, 0);
+}
+function rafraichirSaisies() { if (pageOuverte.vue === "sai") dessinerSaisies(); }
 
 // ======================= MA JOURNEE ET RAPPORT DU JOUR ======================================
 // Comme les pages Ma journee et Rapport du jour de Core (taches_journee.py, rapports.py) : Core envoie
