@@ -440,6 +440,30 @@
       </div>
     </div>
 
+    <!-- 16. Presence des agents : la presence du jour, et l'arrivee notee en secours -->
+    <div id="vue-pres" class="cache">
+      <div class="carte">
+        <h2>Présence des agents</h2>
+        <p class="petit">Les agents pointent sur le téléphone posé à l'entrée du bureau. Toi aussi : ta propre arrivée se pointe sur ce téléphone, pas ici.</p>
+        <div class="petit" id="pr-info"></div>
+        <label for="pr-jour" style="display:block; margin-top:8px; font-weight:600;">Jour</label>
+        <select id="pr-jour" style="width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:10px;" onchange="dessinerPresence()"></select>
+        <div id="pr-tableau"></div>
+        <p class="petit">Justifier un retard ou une absence, et le résumé du mois : dans Core (directrice).</p>
+      </div>
+      <div class="carte cache" id="pr-noter">
+        <h2>Le téléphone de pointage ne marche pas</h2>
+        <p class="petit">Note l'arrivée de l'agent qui est devant toi, au moment où il arrive. L'heure est prise toute seule : on ne peut pas la changer. Ton nom et la raison restent écrits.</p>
+        <label for="pr-agent" style="display:block; margin-top:8px; font-weight:600;">Agent</label>
+        <select id="pr-agent" style="width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:10px;"></select>
+        <label for="pr-motif" style="display:block; margin-top:12px; font-weight:600;">Pourquoi pas sur le téléphone ? (déchargé, en panne…)</label>
+        <input id="pr-motif" autocomplete="off">
+        <button onclick="noterArrivee()">Noter son arrivée (maintenant)</button>
+        <div class="erreur" id="pr-message"></div>
+        <div id="pr-historique"></div>
+      </div>
+    </div>
+
     <!-- 10. Ma journee : la liste du jour de la caisse -->
     <div id="vue-mj" class="cache">
       <div class="carte">
@@ -637,7 +661,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.20-3";
+const VERSION_CAISSE = "2026.12.21-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -662,7 +686,7 @@ function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringif
 let db;
 function ouvrirBase() {
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open("imj_caisse", 11);
+    const requete = indexedDB.open("imj_caisse", 12);
     requete.onupgradeneeded = (e) => {
       const base = e.target.result;
       if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
@@ -678,6 +702,7 @@ function ouvrirBase() {
       if (!base.objectStoreNames.contains("modifs")) base.createObjectStore("modifs", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("papiers")) base.createObjectStore("papiers", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("cpt")) base.createObjectStore("cpt", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("pres")) base.createObjectStore("pres", { keyPath: "id_local" });
     };
     requete.onsuccess = (e) => {
       db = e.target.result;
@@ -766,6 +791,9 @@ function listerAlim() { return listerDansLOrdre("alim"); }
 function stockerFourn(ligne) { return ecrireDans("fourn", m => m.put(ligne)); }
 function supprimerFourn(idLocal) { return ecrireDans("fourn", m => m.delete(idLocal)); }
 function listerFourn() { return listerDansLOrdre("fourn"); }
+function stockerPres(ligne) { return ecrireDans("pres", m => m.put(ligne)); }
+function supprimerPres(idLocal) { return ecrireDans("pres", m => m.delete(idLocal)); }
+function listerPres() { return listerDansLOrdre("pres"); }
 function stockerCpt(ligne) { return ecrireDans("cpt", m => m.put(ligne)); }
 function supprimerCpt(idLocal) { return ecrireDans("cpt", m => m.delete(idLocal)); }
 function listerCpt() { return listerDansLOrdre("cpt"); }
@@ -1059,6 +1087,7 @@ async function rafraichirTout() {
   clientsLocaux = utiles(await listerClients());
   alimLocales = utiles(await listerAlim());
   fournLocales = utiles(await listerFourn());
+  presLocales = utiles(await listerPres());
   tachesLocales = utiles(await listerTaches());
   modifsLocales = utiles(await listerModifs());
   papiersLocaux = utiles(await listerPapiers());
@@ -1102,6 +1131,7 @@ const MENU = [
   ]],
   ["Agents", [
     { cle: "agents", nom: "Agents", image: "🧑‍💼", vue: "ag" },
+    { cle: "presence_agents", nom: "Présence des agents", image: "🕖", vue: "pres" },
   ]],
   ["Administration", [
     { cle: "caisse_manuelle", nom: "Fonds & Dépenses", image: "🏦", vue: "sortie", depense: true, titre: "Fonds & Dépenses" },
@@ -1125,7 +1155,7 @@ function dessinerMenu() {
 function ouvrirPage(cle) {
   pageOuverte = PAGES.find(p => p.cle === cle);
   dessinerMenu();
-  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap", "fc", "cli", "ag", "cpt", "sai"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap", "fc", "cli", "ag", "cpt", "sai", "pres"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
   if (pageOuverte.vue === "retrait") {
     document.getElementById("ret-page").textContent = pageOuverte.titre;
     document.getElementById("ret-recherche").value = "";
@@ -1174,6 +1204,10 @@ function ouvrirPage(cle) {
     dessinerMaJournee();
   } else if (pageOuverte.vue === "rap") {
     dessinerRapport();
+  } else if (pageOuverte.vue === "pres") {
+    document.getElementById("pr-message").textContent = "";
+    dessinerPresence();
+    afficherHistoriquePres();
   } else if (pageOuverte.vue === "sai") {
     document.getElementById("sai-message").textContent = "";
     dessinerSaisies();
@@ -2544,7 +2578,7 @@ async function actualiserJournee() {
 // Envoye en dernier, et seulement quand tout le reste de la tablette est parti : Core range dans l'ordre.
 async function envoyerLaJournee() {
   if (!(await sessionValide())) return;
-  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn(), await listerCpt(), await listerTaches(), await listerModifs());
+  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn(), await listerCpt(), await listerPres(), await listerTaches(), await listerModifs());
   if (autres.some(x => !x.envoye)) return;
   for (const ligne of await listerJournee()) {
     if (ligne.envoye) continue;
@@ -2594,7 +2628,7 @@ async function viderLaVieilleJournee() {
 }
 
 async function nombrePasEnvoyes() {
-  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn(), await listerCpt(), await listerTaches(), await listerModifs(), await listerPapiers());
+  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn(), await listerCpt(), await listerPres(), await listerTaches(), await listerModifs(), await listerPapiers());
   return toutes.filter(x => !x.envoye).length;
 }
 
@@ -3265,6 +3299,143 @@ function rafraichirConsultation() {
   if (pageOuverte.vue === "cli") { if (clientEnModif === null) dessinerClients(); afficherModifs(); }      // jamais le formulaire qu'elle remplit
   if (pageOuverte.vue === "ag") dessinerAgents();
   rafraichirSaisies();
+}
+
+// ======================= PRESENCE DES AGENTS =================================================
+// Comme la page Presence des agents de Core (presence_agents.py), cote ordinateur presence_tablette.py.
+// La caissiere voit la presence des 7 derniers jours, et note l'arrivee d'un agent quand le telephone de
+// pointage du bureau ne marche pas. L'heure n'est jamais tapee : Core prend l'heure du serveur a la
+// reception, moins le temps passe dans la tablette avant l'envoi.
+let presLocales = [];
+const LIBELLES_PRESENCE = { present: "Présent", retard: "EN RETARD", absent: "ABSENT", attendu: "Pas encore arrivé", repos: "Jour non travaillé" };
+
+function listePresence() { return lire("pres_liste", null); }
+
+function dessinerPresence() {
+  const liste = listePresence(), choix = document.getElementById("pr-jour"), zone = document.getElementById("pr-tableau");
+  const info = document.getElementById("pr-info"), agents = document.getElementById("pr-agent");
+  if (!liste) {
+    choix.innerHTML = agents.innerHTML = "";
+    info.textContent = "";
+    zone.innerHTML = `<p class="petit">La présence n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL de la présence doit avoir été lancé).</p>`;
+    return;
+  }
+  const p = liste.infos;
+  info.textContent = `Arrivée attendue à ${p.heure_attendue}, tolérance de ${p.tolerance} minutes. Envoyé par Core à ${heureLisible(new Date(liste.updated_at))}.`;
+  const jours = Object.keys(p.jours).sort().reverse(), garde = choix.value;
+  choix.innerHTML = jours.map(d => `<option value="${d}">${FORMAT_JOUR_LONG.format(new Date(d + "T12:00:00"))}</option>`).join("");
+  if (jours.includes(garde)) choix.value = garde;
+  const aujourdHui = jourDuBureau(new Date());
+  // Ce qu'elle vient de noter ici et que Core n'a pas encore range : on le montre tout de suite.
+  const notees = presLocales.filter(x => jourDuBureau(new Date(x.fait_le)) === choix.value && etatPresence(x).texte !== "refusée");
+  const couleur = s => s === "absent" ? "#B42318" : (s === "retard" ? "#B54708" : "inherit");
+  zone.innerHTML = "<table>" + p.jours[choix.value].map(l => {
+    const locale = !l.arrivee && notees.find(x => x.agent_id === l.agent_id);
+    const etat = locale ? `Arrivée notée ici à ${heureLisible(new Date(locale.fait_le))} — Core la range bientôt` : LIBELLES_PRESENCE[l.statut] + (l.a_verifier ? " — HEURE À VÉRIFIER" : "");
+    const details = [l.arrivee ? `arrivé à ${l.arrivee}` : "", l.retard ? `retard ${l.retard} min` : "", l.retour ? `retour ${l.retour}` : "",
+      l.pointe_par ? `pointé par : ${l.pointe_par}${l.note ? " — " + l.note : ""}` : "", l.justification ? `justifié : ${l.justification}` : ""].filter(Boolean).join(" · ");
+    return `<tr><td style="color:${locale ? "#0B4FB3" : couleur(l.statut)};${["absent", "retard"].includes(l.statut) && !locale ? " font-weight:700;" : ""}">${echapper(l.nom)} (${echapper(l.code)}) — ${echapper(etat)}
+      ${details ? `<div class="petit" style="margin:0;">${echapper(details)}</div>` : ""}</td></tr>`;
+  }).join("") + "</table>";
+  const choisi = agents.value;
+  agents.innerHTML = `<option value="">— Choisis l'agent qui vient d'arriver —</option>` + p.secours.map(a => `<option value="${a.agent_id}">${echapper(a.nom)} (${echapper(a.code)})</option>`).join("");
+  agents.value = p.secours.some(a => String(a.agent_id) === choisi) ? choisi : "";
+  document.getElementById("pr-noter").className = choix.value === aujourdHui ? "carte" : "carte cache";
+}
+
+async function noterArrivee() {
+  const message = document.getElementById("pr-message"), liste = listePresence();
+  message.textContent = "";
+  const agentId = Number(document.getElementById("pr-agent").value), motif = document.getElementById("pr-motif").value.trim();
+  if (!liste || !agentId) { message.textContent = "Choisis d'abord l'agent qui vient d'arriver."; return; }
+  if (motif.length < 3) { message.textContent = "Écris pourquoi l'agent n'a pas pointé sur le téléphone (déchargé, en panne…)."; return; }
+  const aujourdHui = jourDuBureau(new Date()), ligne = (liste.infos.jours[aujourdHui] || []).find(l => l.agent_id === agentId);
+  if (ligne && ligne.arrivee) { message.textContent = `${ligne.nom} : arrivée déjà pointée aujourd'hui à ${ligne.arrivee}. Un seul pointage par jour.`; return; }
+  if (presLocales.some(x => x.agent_id === agentId && jourDuBureau(new Date(x.fait_le)) === aujourdHui && etatPresence(x).texte !== "refusée")) {
+    message.textContent = "Tu as déjà noté son arrivée aujourd'hui."; return;
+  }
+  const agent = liste.infos.secours.find(a => a.agent_id === agentId), maintenant = new Date();
+  const nouvelle = { id_local: genererUUID(), agent_id: agentId, code: agent.code, nom_agent: agent.nom, motif, nom: lire("nom_caissiere", ""),
+    fait_le: maintenant.toISOString(), heure_appareil: maintenant.toISOString(), envoye: false };
+  await stockerPres(nouvelle);
+  presLocales = utiles(await listerPres());
+  document.getElementById("pr-motif").value = "";
+  document.getElementById("pr-agent").value = "";
+  message.innerHTML = `<span style="color:#0D581A;">${echapper(agent.nom)} : arrivée notée à ${heureLisible(maintenant)}. Core l'écrit à son prochain passage.</span>`;
+  dessinerPresence();
+  afficherHistoriquePres();
+  synchroniser();
+}
+
+function etatPresence(x) {
+  const s = lire("pres_serveur", []).find(y => y.id_local === x.id_local);
+  if (s && s.statut_import === "erreur") return { texte: "refusée", erreur: s.erreur_import };
+  if (s && s.statut_import === "importe") return { texte: "écrite dans Core" };
+  return { texte: x.envoye ? "envoyée, Core l'écrit bientôt" : "pas encore envoyée (pas de connexion)" };
+}
+
+function afficherHistoriquePres() {
+  const zone = document.getElementById("pr-historique");
+  if (!zone) return;
+  const aujourdHui = jourDuBureau(new Date()), lignes = presLocales.filter(x => jourDuBureau(new Date(x.fait_le)) === aujourdHui).reverse();
+  zone.innerHTML = lignes.length ? "<h2 style=\"margin-top:16px;\">Arrivées notées ici aujourd'hui</h2><table>" + lignes.map(x => {
+    const e = etatPresence(x);
+    return `<tr><td>${heureLisible(new Date(x.fait_le))} — ${echapper(x.nom_agent)} (${echapper(x.code)}) : ${echapper(x.motif)}
+      <div class="${e.texte === "refusée" ? "erreur" : "petit"}" style="margin:0;">${e.texte}${e.erreur ? " : " + echapper(e.erreur) : ""}</div></td></tr>`;
+  }).join("") + "</table>" : "";
+}
+
+async function envoyerLesPres() {
+  if (!(await sessionValide())) return;
+  for (const x of await listerPres()) {
+    if (x.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_presence_mobile`, {
+        method: "POST", headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({ id_local: x.id_local, agent_id: x.agent_id, motif: x.motif, nom: x.nom || null, heure_appareil: x.heure_appareil, envoye_appareil: new Date().toISOString() }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) {
+        x.envoye = true;
+        await stockerPres(x);
+      } else {
+        if ([401, 403].includes(reponse.status)) sessionARefaire = true;
+        return;
+      }
+    } catch (erreur) {
+      enLigne = false;
+      return;
+    }
+  }
+}
+
+async function telechargerPres() {
+  if (!(await sessionValide())) return;
+  try {
+    const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_presence_liste_mobile?select=*`, { headers: enTetes() }, 15000);
+    enLigne = true;
+    if (!liste.ok) return;                        // le SQL n'est pas encore lance
+    const lignes = await liste.json();
+    if (Array.isArray(lignes) && lignes[0]) ecrire("pres_liste", lignes[0]);
+    const etats = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_presence_mobile?select=id_local,agent_id,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (!etats.ok) return;
+    const reponses = await etats.json();
+    if (Array.isArray(reponses)) ecrire("pres_serveur", reponses);
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+async function viderLesVieillesPres() {
+  const limite = Date.now() - JOURS_GARDES * 86400000;
+  for (const x of await listerPres()) if (x.envoye && Date.parse(x.fait_le) < limite) await supprimerPres(x.id_local);
+}
+
+function rafraichirPres() {
+  if (pageOuverte.vue !== "pres") return;
+  if (document.getElementById("pr-noter").contains(document.activeElement)) { afficherHistoriquePres(); return; }   // pas pendant qu'elle tape
+  dessinerPresence();
+  afficherHistoriquePres();
 }
 
 // ======================= SAISIES DU TELEPHONE ================================================
@@ -5241,6 +5412,7 @@ async function synchroniser() {
     await envoyerLesAlim();            // apres les retraits : un Maƒle se rattache a son retrait
     await envoyerLesFourn();
     await envoyerLesCpt();
+    await envoyerLesPres();
     await envoyerLesTaches();
     await envoyerLesModifs();
     await envoyerLesPapiers();
@@ -5256,6 +5428,7 @@ async function synchroniser() {
     await telechargerAlim();
     await telechargerFourn();
     await telechargerCpt();
+    await telechargerPres();
     await telechargerMaJournee();
     await telechargerFiches();
     await viderLesVieillesRemises();
@@ -5267,6 +5440,7 @@ async function synchroniser() {
     await viderLesVieuxAlim();
     await viderLesVieillesFourn();
     await viderLesVieuxCpt();
+    await viderLesVieillesPres();
     await viderLesVieillesTaches();
     await viderLesVieuxPapiers();
     remisesLocales = utiles(await listerRemises());
@@ -5281,6 +5455,7 @@ async function synchroniser() {
     modifsLocales = utiles(await listerModifs());
     papiersLocaux = utiles(await listerPapiers());
     cptLocales = utiles(await listerCpt());
+    presLocales = utiles(await listerPres());
   } finally {
     synchroEnCours = false;
     if (synchroARefaire) setTimeout(synchroniser, 0);
@@ -5301,6 +5476,7 @@ async function synchroniser() {
     rafraichirAlim();              // ni le panier qu'elle remplit
     rafraichirFourn();
     rafraichirCpt();
+    rafraichirPres();
     rafraichirMaJournee();
     rafraichirConsultation();
   }
