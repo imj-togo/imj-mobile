@@ -468,6 +468,45 @@
       </div>
     </div>
 
+    <!-- 17. Dettes de manquant : la liste, et un versement en especes -->
+    <div id="vue-det" class="cache">
+      <div class="carte">
+        <h2>Dettes de manquant</h2>
+        <div class="petit" id="det-info"></div>
+        <select id="det-filtre" style="width:100%; padding:14px 12px; border:1px solid #C9D2DE; border-radius:8px; font-size:18px; background:#F2F2F1; margin-top:10px;" onchange="dessinerDettes()"><option value="cours">Dettes en cours</option><option value="toutes">Toutes les dettes</option></select>
+        <p class="petit">Touche une dette pour voir son détail, ou pour recevoir un versement.</p>
+        <div id="det-liste"></div>
+      </div>
+      <div class="carte cache" id="det-confirmation">
+        <h2>Versement enregistré</h2>
+        <p id="det-confirmation-texte" style="font-weight:700;"></p>
+        <p class="petit">Le reçu en deux copies arrive plus bas quand Core a rangé le versement (toutes les 15 minutes).</p>
+        <button onclick="document.getElementById('det-confirmation').className = 'carte cache'">Terminer</button>
+      </div>
+      <div class="carte cache" id="det-carte">
+        <h2 id="det-titre"></h2>
+        <pre id="det-detail" style="white-space:pre-wrap; font-size:14px; background:#F2F2F1; border-radius:8px; padding:12px; margin:8px 0;"></pre>
+        <div id="det-reste" style="font-weight:700; font-size:19px;"></div>
+        <div id="det-versement">
+          <label for="det-montant" style="display:block; margin-top:12px; font-weight:600;">Montant reçu en espèces (F)</label>
+          <input id="det-montant" type="text" inputmode="numeric" autocomplete="off">
+          <label for="det-note" style="display:block; margin-top:12px; font-weight:600;">Note (exemple : payé par le garant) — pas obligatoire</label>
+          <input id="det-note" autocomplete="off">
+          <button onclick="validerDette()">Recevoir le versement</button>
+        </div>
+        <div class="erreur" id="det-message"></div>
+        <button class="secondaire" onclick="detteChoisie = null; dessinerDettes(); dessinerDetailDette();">Fermer</button>
+      </div>
+      <div class="carte">
+        <h2>Versements reçus sur la tablette</h2>
+        <label for="det-historique-jour" style="display:block; margin-top:12px; font-weight:600;">Jour</label>
+        <input id="det-historique-jour" type="date" onchange="afficherHistoriqueDet()">
+        <div id="det-historique"></div>
+        <div class="petit" id="det-recu-message"></div>
+        <p class="petit">Noter un manquant, l'échéancier, les démarches et les corrections : dans Core (directrice).</p>
+      </div>
+    </div>
+
     <!-- 10. Ma journee : la liste du jour de la caisse -->
     <div id="vue-mj" class="cache">
       <div class="carte">
@@ -665,7 +704,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.21-2";
+const VERSION_CAISSE = "2026.12.23-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -690,7 +729,7 @@ function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringif
 let db;
 function ouvrirBase() {
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open("imj_caisse", 12);
+    const requete = indexedDB.open("imj_caisse", 13);
     requete.onupgradeneeded = (e) => {
       const base = e.target.result;
       if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
@@ -707,6 +746,7 @@ function ouvrirBase() {
       if (!base.objectStoreNames.contains("papiers")) base.createObjectStore("papiers", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("cpt")) base.createObjectStore("cpt", { keyPath: "id_local" });
       if (!base.objectStoreNames.contains("pres")) base.createObjectStore("pres", { keyPath: "id_local" });
+      if (!base.objectStoreNames.contains("det")) base.createObjectStore("det", { keyPath: "id_local" });
     };
     requete.onsuccess = (e) => {
       db = e.target.result;
@@ -798,6 +838,9 @@ function listerFourn() { return listerDansLOrdre("fourn"); }
 function stockerPres(ligne) { return ecrireDans("pres", m => m.put(ligne)); }
 function supprimerPres(idLocal) { return ecrireDans("pres", m => m.delete(idLocal)); }
 function listerPres() { return listerDansLOrdre("pres"); }
+function stockerDet(ligne) { return ecrireDans("det", m => m.put(ligne)); }
+function supprimerDet(idLocal) { return ecrireDans("det", m => m.delete(idLocal)); }
+function listerDet() { return listerDansLOrdre("det"); }
 function stockerCpt(ligne) { return ecrireDans("cpt", m => m.put(ligne)); }
 function supprimerCpt(idLocal) { return ecrireDans("cpt", m => m.delete(idLocal)); }
 function listerCpt() { return listerDansLOrdre("cpt"); }
@@ -1141,6 +1184,7 @@ async function rafraichirTout() {
   alimLocales = utiles(await listerAlim());
   fournLocales = utiles(await listerFourn());
   presLocales = utiles(await listerPres());
+  detLocales = utiles(await listerDet());
   tachesLocales = utiles(await listerTaches());
   modifsLocales = utiles(await listerModifs());
   papiersLocaux = utiles(await listerPapiers());
@@ -1185,6 +1229,7 @@ const MENU = [
   ["Agents", [
     { cle: "agents", nom: "Agents", image: "🧑‍💼", vue: "ag" },
     { cle: "presence_agents", nom: "Présence des agents", image: "🕖", vue: "pres" },
+    { cle: "dettes_manquant", nom: "Dettes de manquant", image: "📒", vue: "det" },
   ]],
   ["Administration", [
     { cle: "caisse_manuelle", nom: "Fonds & Dépenses", image: "🏦", vue: "sortie", depense: true, titre: "Fonds & Dépenses" },
@@ -1208,7 +1253,7 @@ function dessinerMenu() {
 function ouvrirPage(cle) {
   pageOuverte = PAGES.find(p => p.cle === cle);
   dessinerMenu();
-  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap", "fc", "cli", "ag", "cpt", "sai", "pres"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
+  for (const vue of ["remise", "retrait", "paie", "sortie", "journee", "client", "alim", "fourn", "mj", "rap", "fc", "cli", "ag", "cpt", "sai", "pres", "det"]) document.getElementById(`vue-${vue}`).className = vue === pageOuverte.vue ? "" : "cache";
   if (pageOuverte.vue === "retrait") {
     document.getElementById("ret-page").textContent = pageOuverte.titre;
     document.getElementById("ret-recherche").value = "";
@@ -1257,6 +1302,14 @@ function ouvrirPage(cle) {
     dessinerMaJournee();
   } else if (pageOuverte.vue === "rap") {
     dessinerRapport();
+  } else if (pageOuverte.vue === "det") {
+    detteChoisie = null;
+    document.getElementById("det-confirmation").className = "carte cache";
+    document.getElementById("det-message").textContent = document.getElementById("det-recu-message").textContent = "";
+    document.getElementById("det-historique-jour").value = jourDuBureau(new Date());
+    dessinerDettes();
+    dessinerDetailDette();
+    afficherHistoriqueDet();
   } else if (pageOuverte.vue === "pres") {
     document.getElementById("pr-message").textContent = "";
     dessinerPresence();
@@ -2127,7 +2180,7 @@ function pasEncoreDansCore(le) {
   return somme("etats_serveur", remisesLocales, r => r.montant) + somme("paiements_serveur", paiementsLocaux, p => p.montant)
     - somme("retraits_serveur", retraitsLocaux, r => r.total_paye) + somme("sorties_serveur", sortiesLocales, argentDeLaSortie)
     + somme("clients_serveur", clientsLocaux, c => c.prix_paye) + somme("alim_serveur", alimLocales, argentAlim)
-    + somme("fourn_serveur", fournLocales, argentFourn) + somme("cpt_serveur", cptLocales, argentCpt);
+    + somme("fourn_serveur", fournLocales, argentFourn) + somme("cpt_serveur", cptLocales, argentCpt) + somme("det_serveur", detLocales, x => x.montant);
 }
 
 // Ce que l'operation change dans le tiroir : en plus ou en moins.
@@ -2631,7 +2684,7 @@ async function actualiserJournee() {
 // Envoye en dernier, et seulement quand tout le reste de la tablette est parti : Core range dans l'ordre.
 async function envoyerLaJournee() {
   if (!(await sessionValide())) return;
-  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn(), await listerCpt(), await listerPres(), await listerTaches(), await listerModifs());
+  const autres = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerClients(), await listerAlim(), await listerFourn(), await listerCpt(), await listerPres(), await listerDet(), await listerTaches(), await listerModifs());
   if (autres.some(x => !x.envoye)) return;
   for (const ligne of await listerJournee()) {
     if (ligne.envoye) continue;
@@ -2681,7 +2734,7 @@ async function viderLaVieilleJournee() {
 }
 
 async function nombrePasEnvoyes() {
-  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn(), await listerCpt(), await listerPres(), await listerTaches(), await listerModifs(), await listerPapiers());
+  const toutes = (await listerRemises()).concat(await listerRetraits(), await listerPaiements(), await listerSorties(), await listerJournee(), await listerClients(), await listerAlim(), await listerFourn(), await listerCpt(), await listerPres(), await listerDet(), await listerTaches(), await listerModifs(), await listerPapiers());
   return toutes.filter(x => !x.envoye).length;
 }
 
@@ -3489,6 +3542,171 @@ function rafraichirPres() {
   if (document.getElementById("pr-noter").contains(document.activeElement)) { afficherHistoriquePres(); return; }   // pas pendant qu'elle tape
   dessinerPresence();
   afficherHistoriquePres();
+}
+
+// ======================= DETTES DE MANQUANT ==================================================
+// Ce que la caissiere fait dans la page Dettes de manquant de Core (dettes_manquant.py), cote ordinateur
+// dettes_tablette.py : voir les dettes, et recevoir un versement en especes. Le recu est fait par Core.
+let detLocales = [];
+let detteChoisie = null;
+let detEnCours = false;
+
+function listeDet() { return lire("det_liste", null); }
+function detEnAttente(id) {
+  const liste = listeDet();
+  return pasDansLaListe("det_serveur", detLocales, liste ? Date.parse(liste.updated_at) || 0 : 0).filter(x => x.dette_id === id && x.statut_import !== "erreur").reduce((s, x) => s + x.montant, 0);
+}
+function resteDet(d) { return Math.max(0, d.reste - detEnAttente(d.id)); }
+function detteDuNumero(id) { const l = listeDet(); return l ? l.infos.dettes.find(d => d.id === id) : null; }
+
+function dessinerDettes() {
+  const liste = listeDet(), zone = document.getElementById("det-liste"), info = document.getElementById("det-info");
+  if (!liste) {
+    info.textContent = "";
+    zone.innerHTML = `<p class="petit">Les dettes ne sont pas encore arrivées (Core les envoie toutes les 15 minutes, et le SQL des dettes de manquant doit avoir été lancé).</p>`;
+    return;
+  }
+  info.innerHTML = `${echapper(liste.infos.resume).replace(/\n/g, "<br>")}<br>Envoyé par Core à ${heureLisible(new Date(liste.updated_at))}.`;
+  const toutes = document.getElementById("det-filtre").value === "toutes";
+  const lignes = liste.infos.dettes.filter(d => toutes || d.ouverte);
+  zone.innerHTML = lignes.length ? "<table>" + lignes.map(d => {
+    const attente = detEnAttente(d.id), couleur = !d.ouverte ? "#667085" : (d.retard ? "#B42318" : (d.statut === "constatee" ? "#B54708" : "inherit"));
+    return `<tr onclick="choisirDette(${d.id})" style="cursor:pointer;${detteChoisie === d.id ? " background:#E8F0FE;" : ""}"><td><b>${echapper(d.nom)} (${echapper(d.code)})</b> — dette n° ${d.id}
+      <div class="petit" style="margin:0;">manquant du ${FORMAT_JOUR_LONG.format(new Date(d.jour + "T12:00:00"))} · ${echapper(d.nature)} · ${francs(d.montant)}</div>
+      <div class="petit" style="margin:0; color:${couleur};">${echapper(d.situation)}${attente ? ` · ${francs(attente)} reçus ici, Core les range bientôt` : ""}</div></td>
+      <td class="montant">reste<br>${francs(resteDet(d))}</td></tr>`;
+  }).join("") + "</table>" : `<p class="petit">Aucune dette ${toutes ? "" : "en cours"}.</p>`;
+}
+
+function choisirDette(id) {
+  detteChoisie = id;
+  document.getElementById("det-confirmation").className = "carte cache";
+  document.getElementById("det-montant").value = document.getElementById("det-note").value = "";
+  document.getElementById("det-message").textContent = "";
+  dessinerDettes();
+  dessinerDetailDette();
+  document.getElementById("det-carte").scrollIntoView({ block: "start" });
+}
+
+function dessinerDetailDette() {
+  const d = detteChoisie !== null ? detteDuNumero(detteChoisie) : null, carte = document.getElementById("det-carte");
+  carte.className = d ? "carte" : "carte cache";
+  if (!d) return;
+  document.getElementById("det-titre").textContent = `${d.nom} (${d.code}) — dette n° ${d.id}`;
+  document.getElementById("det-detail").textContent = d.detail;
+  document.getElementById("det-reste").textContent = `Reste dû : ${francs(resteDet(d))}`;
+  document.getElementById("det-versement").className = d.ouverte && resteDet(d) > 0 ? "" : "cache";
+}
+
+async function validerDette() {
+  const d = detteChoisie !== null ? detteDuNumero(detteChoisie) : null, message = document.getElementById("det-message");
+  message.textContent = "";
+  if (!d || detEnCours) return;
+  const montant = nombreDuChamp("det-montant"), note = document.getElementById("det-note").value.replace(/\s+/g, " ").trim().slice(0, 200), reste = resteDet(d);
+  if (!(montant > 0)) { message.textContent = "Écris le montant reçu."; return; }
+  if (montant > reste) { message.textContent = `Il ne reste que ${francs(reste)} à payer sur cette dette : ne prends pas ${francs(montant)}.`; return; }
+  if (refusJourneeFermee()) return;
+  if (!confirm(`${d.nom} verse ${francs(montant)} en espèces pour la dette n° ${d.id} ?\n\nL'argent entre en caisse.`)) return;
+  detEnCours = true;
+  try {
+    await stockerDet({ id_local: genererUUID(), dette_id: d.id, montant, note: note || null, nom: lire("nom_caissiere", "") || null, nom_agent: d.nom, code: d.code, fait_le: new Date().toISOString(), envoye: false });
+    detLocales = utiles(await listerDet());
+    document.getElementById("det-confirmation").className = "carte";
+    document.getElementById("det-confirmation-texte").textContent = `${francs(montant)} reçus de ${d.nom}. Reste dû : ${francs(reste - montant)}.`;
+    detteChoisie = null;
+    dessinerDettes();
+    dessinerDetailDette();
+    afficherHistoriqueDet();
+    document.getElementById("det-confirmation").scrollIntoView({ block: "start" });
+  } finally { detEnCours = false; }
+  synchroniser();
+}
+
+function afficherHistoriqueDet() {
+  const aujourdHui = jourDuBureau(new Date()), jourChoisi = document.getElementById("det-historique-jour").value || aujourdHui;
+  const parId = Object.fromEntries(lire("det_serveur", []).map(s => [s.id_local, s]));
+  const lignes = detLocales.filter(x => jourDuBureau(new Date(x.fait_le)) === jourChoisi).sort((a, b) => b.fait_le.localeCompare(a.fait_le));
+  document.getElementById("det-historique").innerHTML = lignes.length ? "<table>" + lignes.map(x => {
+    const s = parId[x.id_local], etat = s ? ({ importe: "importe", erreur: "erreur" }[s.statut_import] || "envoye") : (x.range ? "importe" : (x.envoye ? "envoye" : "local"));
+    const fichier = (s && s.resultat && s.resultat.fichier) || x.fichier;
+    return `<tr><td>${heureLisible(new Date(x.fait_le))} — ${echapper(x.nom_agent)} (${echapper(x.code)}), dette n° ${x.dette_id}${x.note ? ` · ${echapper(x.note)}` : ""}
+      <div class="petit" style="margin:0;">${etatDeLaRemise({ etat, erreur: s ? s.erreur_import : null })}</div></td>
+      <td class="montant">+${francs(x.montant)}${fichier ? `<div><button style="width:auto; margin:4px 0 0; padding:8px 14px; font-size:15px; background:#0D581A;" onclick="ouvrirRecuDet('${echapper(x.id_local)}')">Reçu</button></div>` : ""}</td></tr>`;
+  }).join("") + "</table>" : `<p class="petit">Aucun versement ce jour-là sur cette tablette.</p>`;
+}
+
+async function ouvrirRecuDet(idLocal) {
+  const x = detLocales.find(y => y.id_local === idLocal), s = lire("det_serveur", []).find(y => y.id_local === idLocal);
+  const nom = (s && s.resultat && s.resultat.fichier) || (x && x.fichier);
+  if (!x || !nom) return;
+  try {
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/storage/v1/object/authenticated/documents_caisse/${encodeURIComponent(nom)}`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: enTetes().Authorization } }, 30000);
+    if (!reponse.ok) { alert("Le reçu n'a pas pu être téléchargé. Vérifie Internet, ou imprime-le dans Core."); return; }
+    const fichier = new File([await reponse.blob()], `recu_IMJ_dette_${x.dette_id}_${jourDuBureau(new Date(x.fait_le))}.pdf`, { type: "application/pdf" });
+    if (!x.recu_garde) { garderDansLaTablette(fichier); x.recu_garde = true; await stockerDet(x); }
+    await partagerFichier(fichier, "det-recu-message");
+  } catch (erreur) {
+    alert("Pas d'Internet : le reçu n'a pas pu être téléchargé.");
+  }
+}
+
+async function envoyerLesDet() {
+  if (!(await sessionValide())) return;
+  for (const x of await listerDet()) {
+    if (x.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_dettes_mobile`, {
+        method: "POST", headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({ id_local: x.id_local, dette_id: x.dette_id, montant: x.montant, note: x.note, nom: x.nom, fait_le: x.fait_le }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) {
+        x.envoye = true;
+        await stockerDet(x);
+      } else {
+        if ([401, 403].includes(reponse.status)) sessionARefaire = true;
+        return;
+      }
+    } catch (erreur) {
+      enLigne = false;
+      return;
+    }
+  }
+}
+
+async function telechargerDet() {
+  if (!(await sessionValide())) return;
+  try {
+    const liste = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_dettes_liste_mobile?select=*`, { headers: enTetes() }, 15000);
+    enLigne = true;
+    if (!liste.ok) return;                        // le SQL n'est pas encore lance
+    const lignes = await liste.json();
+    if (Array.isArray(lignes) && lignes[0]) ecrire("det_liste", lignes[0]);
+    const etats = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_dettes_mobile?select=id_local,dette_id,montant,recu_le,statut_import,date_import,erreur_import,resultat&${recentes()}&order=recu_le.desc`, { headers: enTetes() }, 15000);
+    if (!etats.ok) return;
+    const reponses = await etats.json();
+    if (!Array.isArray(reponses)) return;
+    ecrire("det_serveur", reponses);
+    // Le nom du recu reste avec le versement : on le retrouve encore quand le serveur ne renvoie plus la ligne.
+    for (const x of await listerDet()) {
+      const s = reponses.find(y => y.id_local === x.id_local);
+      if (s && s.statut_import === "importe" && !x.range) { x.range = true; x.fichier = (s.resultat && s.resultat.fichier) || null; await stockerDet(x); }
+    }
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+async function viderLesVieillesDet() {
+  const limite = Date.now() - JOURS_GARDES * 86400000;
+  for (const x of await listerDet()) if (x.envoye && Date.parse(x.fait_le) < limite) await supprimerDet(x.id_local);
+}
+
+function rafraichirDet() {
+  if (pageOuverte.vue !== "det") return;
+  afficherHistoriqueDet();
+  dessinerDettes();
+  if (!document.getElementById("det-carte").contains(document.activeElement)) dessinerDetailDette();   // pas pendant qu'elle tape
 }
 
 // ======================= SAISIES DU TELEPHONE ================================================
@@ -5466,6 +5684,7 @@ async function synchroniser() {
     await envoyerLesFourn();
     await envoyerLesCpt();
     await envoyerLesPres();
+    await envoyerLesDet();
     await envoyerLesTaches();
     await envoyerLesModifs();
     await envoyerLesPapiers();
@@ -5482,6 +5701,7 @@ async function synchroniser() {
     await telechargerFourn();
     await telechargerCpt();
     await telechargerPres();
+    await telechargerDet();
     await telechargerMaJournee();
     await telechargerFiches();
     await viderLesVieillesRemises();
@@ -5494,6 +5714,7 @@ async function synchroniser() {
     await viderLesVieillesFourn();
     await viderLesVieuxCpt();
     await viderLesVieillesPres();
+    await viderLesVieillesDet();
     await viderLesVieillesTaches();
     await viderLesVieuxPapiers();
     remisesLocales = utiles(await listerRemises());
@@ -5509,6 +5730,7 @@ async function synchroniser() {
     papiersLocaux = utiles(await listerPapiers());
     cptLocales = utiles(await listerCpt());
     presLocales = utiles(await listerPres());
+    detLocales = utiles(await listerDet());
   } finally {
     synchroEnCours = false;
     if (synchroARefaire) setTimeout(synchroniser, 0);
@@ -5530,6 +5752,7 @@ async function synchroniser() {
     rafraichirFourn();
     rafraichirCpt();
     rafraichirPres();
+    rafraichirDet();
     rafraichirMaJournee();
     rafraichirConsultation();
   }
