@@ -245,6 +245,11 @@
             <div id="paie-resultats"></div>
             <div class="petit" id="paie-info"></div>
           </div>
+          <div class="carte cache" id="paie-remplaces-carte">
+            <h2>Carnets perdus ou abîmés</h2>
+            <div id="paie-remplaces"></div>
+            <div class="erreur" id="paie-remplaces-message"></div>
+          </div>
           <div class="carte">
             <h2>Reçu des clients aujourd'hui</h2>
             <div id="paie-historique"></div>
@@ -719,7 +724,7 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.23-2";
+const VERSION_CAISSE = "2026.12.24-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
@@ -1231,7 +1236,7 @@ const MENU = [
   ["Clients & Carnets", [
     { cle: "fiche_client", nom: "Fiche client", image: "🔎", vue: "fc" },
     { cle: "clients", nom: "Clients", image: "👥", vue: "cli" },
-    { cle: "carnets", nom: "Carnets", image: "📘", vue: "paie", nature: "carnet", titre: "Carnets — nouveau carnet, pages finies" },
+    { cle: "carnets", nom: "Carnets", image: "📘", vue: "paie", nature: "carnet", titre: "Carnets — pages finies, carnet perdu ou abîmé" },
     { cle: "carnets_bloques", nom: "Carnets Bloqués", image: "🔒", vue: "retrait", bloque: true, titre: "Carnets Bloqués — payer à l'échéance" },
   ]],
   ["Comptes & Crédits", [
@@ -1577,7 +1582,9 @@ function fermerRetrait() {
 }
 
 function carnetOuvert() {
-  return lire("carnets", []).find(c => c.numero_carnet === carnetChoisi) || null;
+  const carnet = lire("carnets", []).find(c => c.numero_carnet === carnetChoisi) || null;
+  if (carnet && !carnet.refus && remplacementEnAttente(carnet.numero_carnet, Date.parse(carnet.updated_at) || 0)) carnet.refus = ATTENTE_REMPLACEMENT;
+  return carnet;
 }
 
 function afficherCarnet() {
@@ -1748,7 +1755,8 @@ async function payerRetrait(carnet, explication) {
 // Le client est devant la caissiere et paie en especes : ses mises, son credit, une penalite, ou un
 // nouveau carnet quand toutes ses pages sont finies. Core envoie, par carnet, ce qui peut etre paye
 // (paiements_tablette.py) ; la tablette y ajoute ce qu'elle a deja recu et que Core n'a pas encore range.
-// Restent dans Core : un nouveau client, un carnet perdu ou abime, une hausse de mise en cours de page.
+// Un carnet perdu ou abime : le client paie le nouveau, et Core renvoie le nouveau numero et la declaration.
+// Reste dans Core : une hausse de mise en cours de page.
 let paiementsLocaux = [];
 let payeurChoisi = null;        // numero du carnet ouvert
 let naturePaiement = null;      // "mise", "credit", "penalite:<id>", "carnet"
@@ -1773,6 +1781,13 @@ function paiementsPasDansLaListe(listeLe) {
   return serveur.filter(p => !(p.statut_import === "importe" && p.date_import && Date.parse(p.date_import) <= listeLe))
     .concat(paiementsLocaux.filter(p => !idsServeur.has(p.id_local)))
     .sort((a, b) => Date.parse(a.fait_le) - Date.parse(b.fait_le));
+}
+
+// Un carnet perdu ou abime deja paye ici : tant que Core n'a pas donne le nouveau numero, on n'encaisse et
+// on ne retire plus rien sur l'ancien. Refuse par Core ("a regarder"), l'ancien numero sert encore.
+const ATTENTE_REMPLACEMENT = "Ce carnet est en train d'être remplacé : attends le nouveau numéro donné par Core.";
+function remplacementEnAttente(numero, listeLe) {
+  return paiementsPasDansLaListe(listeLe).some(p => p.numero_carnet === numero && p.nature === "remplacement" && p.statut_import !== "erreur");
 }
 
 // La page qui vient de recevoir une mise ici : elle ne se retire pas le meme jour (regle de Core).
@@ -1812,6 +1827,13 @@ function situation(carnet) {
       if (!infos.carnet.refus) infos.carnet = { refus: "Une mise vient d'être reçue sur ce carnet." };
     } else if (p.nature === "credit" && infos.credit && infos.credit.id === d.credit_id) {
       infos.credit.reste = Math.max(0, infos.credit.reste - p.montant);
+    } else if (p.nature === "remplacement") {
+      infos.remplacement = { refus: p.statut_import === "erreur" ? "Core n'a pas pu remplacer ce carnet : à régler dans Core." : ATTENTE_REMPLACEMENT };
+      if (p.statut_import !== "erreur") {
+        m.refus = ATTENTE_REMPLACEMENT;
+        infos.credit = null;
+        infos.carnet = { refus: ATTENTE_REMPLACEMENT };
+      }
     }
   }
   m.cases_max = Math.max(0, Math.min(CASES_PAR_PAGE, m.capacite || 0));
@@ -1833,7 +1855,8 @@ function chercherPayeur() {
   const trouves = /^\d+$/.test(q) ? carnets.filter(c => String(c.numero_carnet) === q)
     : carnets.filter(c => sansAccent(c.nom_client).includes(sansAccent(q))).slice(0, 8);
   if (!trouves.length) {
-    info.textContent = carnets.length ? "Aucun carnet actif ne correspond. Vérifie le numéro."
+    const remplace = lire("paiements_serveur", []).find(p => p.nature === "remplacement" && String(p.numero_carnet) === q && p.resultat && p.resultat.nouveau_numero);
+    info.textContent = remplace ? `Ce carnet a été remplacé : son nouveau numéro est ${remplace.resultat.nouveau_numero}.` : carnets.length ? "Aucun carnet actif ne correspond. Vérifie le numéro."
       : "La liste n'est pas encore arrivée (Core l'envoie toutes les 15 minutes, et le SQL des paiements doit avoir été lancé).";
     return;
   }
@@ -1869,10 +1892,11 @@ function afficherPayeur() {
     <span>${nom}<span class="code">${detail}</span></span>${droite ? `<span class="du">${droite}</span>` : ""}</button>`;
   const penalites = infos.penalites.length > 0;
   const possible = { mise: !m.refus, credit: !!infos.credit, penalite: penalites, carnet: !infos.carnet.refus };
+  const rempl = toutCeQuIlPaie || pageOuverte.nature === "carnet" ? infos.remplacement : null;    // absent tant que Core ne l'envoie pas
   let html = "";
   if (!toutCeQuIlPaie && !possible[pageOuverte.nature]) {
     const raison = { mise: m.refus, credit: "Ce client n'a pas de crédit à rembourser sur ce carnet.", penalite: "Ce client n'a pas de pénalité à payer.", carnet: infos.carnet.refus }[pageOuverte.nature];
-    html += `<p class="erreur" style="margin:0 0 6px;">${echapper(raison)}</p>`;
+    html += rempl && !rempl.refus ? `<p class="petit" style="margin:0 0 6px;">Nouveau carnet pour pages finies : ${echapper(raison)}</p>` : `<p class="erreur" style="margin:0 0 6px;">${echapper(raison)}</p>`;
   }
   const montrer = nature => possible[nature] && (toutCeQuIlPaie || nature === pageOuverte.nature);
   if (!toutCeQuIlPaie && naturePaiement === null && possible[pageOuverte.nature] && (pageOuverte.nature !== "penalite" || infos.penalites.length === 1)) {
@@ -1883,6 +1907,8 @@ function afficherPayeur() {
   if (montrer("credit")) html += bouton("credit", `Son crédit ${echapper(nomDuCredit(infos.credit.type))}`, `${infos.credit.en_retard ? "EN RETARD, " : ""}échéance le ${dateLisible(infos.credit.echeance)}`, francs(infos.credit.reste));
   if (montrer("penalite")) for (const p of infos.penalites) html += bouton(`penalite:${Number(p.id)}`, `Pénalité ${echapper(nomDuCredit(p.type))}`, `du ${dateLisible(p.date)}`, francs(p.montant));
   if (montrer("carnet")) html += bouton("carnet", "Un nouveau carnet", infos.carnet.pages_libres ? `Seulement si le carnet papier est fini (Core compte encore ${infos.carnet.pages_libres} page(s) libre(s))` : "Toutes les pages sont finies, le client garde son numéro", "");
+  if (rempl && !rempl.refus) html += bouton("remplacement", "Carnet perdu ou abîmé", "Nouveau numéro, sa page en cours continue", francs(rempl.prix));
+  else if (rempl && rempl.refus !== infos.carnet.refus) html += `<p class="petit">Carnet perdu ou abîmé : ${echapper(rempl.refus)}</p>`;
   if (!toutCeQuIlPaie && Object.entries(possible).some(([nature, oui]) => oui && nature !== pageOuverte.nature)) {
     html += `<button class="secondaire" style="font-size:15px; padding:10px;" onclick="choisirPayeur(${carnet.numero_carnet}, true)">Voir tout ce que ce client peut payer</button>`;
   }
@@ -1927,6 +1953,11 @@ function afficherFormulaire(infos) {
     html += champNombre("paie-mise", "Sa mise par case sur le nouveau carnet", infos.mise.mise);
     html += `<p class="petit">Les premières mises se paient ensuite, avec « Ce client paie autre chose ».</p>`;
   }
+  else if (naturePaiement === "remplacement" && infos.remplacement && !infos.remplacement.refus) {
+    html += [["perte", "Le carnet est perdu"], ["endommage", "Le carnet est abîmé"]].map(([motif, nom]) => `<div class="page-ligne"><input type="radio" name="paie-motif" id="paie-motif-${motif}" value="${motif}" onchange="majTotalPaiement()" style="width:26px; height:26px; margin:0; flex:none;">
+      <label class="nom" for="paie-motif-${motif}">${nom}</label></div>`).join("");
+    html += `<p class="petit">Le client paie un nouveau carnet ${echapper(infos.remplacement.categorie)}. Son argent, ses cases et son crédit continuent sur le nouveau numéro.</p>`;
+  }
   document.getElementById("paie-formulaire").innerHTML = html + `<div id="paie-total"></div>`;
   majTotalPaiement();
 }
@@ -1963,6 +1994,14 @@ function lirePaiement() {
     if (!p) return { erreur: "Cette pénalité est déjà payée." };
     return { nature: "penalite", montant: p.montant, detail: { penalite_id: p.id }, phrase: `pénalité ${nomDuCredit(p.type)}`, consigne: "Une pénalité se paie en entier.",
       recu: { genre: "penalite", type: p.type, penalite_du: p.date } };
+  }
+  if (naturePaiement === "remplacement") {
+    const n = infos.remplacement;
+    if (!n || n.refus) return { erreur: n ? n.refus : "Le remplacement se fait dans Core." };
+    const motif = document.querySelector("input[name=paie-motif]:checked");
+    if (!motif) return { vide: true, erreur: "Dis si le carnet est perdu ou abîmé." };
+    return { nature: "remplacement", montant: n.prix, detail: { motif: motif.value, categorie: n.categorie, caissiere: lire("nom_caissiere", "") }, phrase: motif.value === "perte" ? "carnet perdu" : "carnet abîmé",
+      consigne: "N'écris encore aucun numéro : Core donne le nouveau, et la déclaration à faire signer. Ils apparaissent dans « Carnets perdus ou abîmés »." };
   }
   if (infos.carnet.refus) return { erreur: infos.carnet.refus };
   const coche = document.querySelector("input[name=paie-categorie]:checked"), mise = nombreTape("paie-mise");
@@ -2042,6 +2081,7 @@ function fermerConfirmationPaiement() {
 function phraseDuPaiement(p) {
   const d = p.detail || {};
   if (p.nature === "mise") return `${d.cases} mise(s) de ${francs(d.mise)}`;
+  if (p.nature === "remplacement") return d.motif === "perte" ? "carnet perdu, remplacé" : "carnet abîmé, remplacé";
   return { credit: "crédit", penalite: "pénalité", carnet: `nouveau carnet ${d.categorie || ""}` }[p.nature] || "";
 }
 
@@ -2062,6 +2102,37 @@ function rafraichirPaiements() {
     html += `<div class="total">Total reçu des clients aujourd'hui : ${francs(duJour.reduce((s, l) => s + l.montant, 0))}</div>`;
   }
   document.getElementById("paie-historique").innerHTML = html;
+  // Les carnets remplaces restent affiches quelques jours : le nouveau numero peut arriver le lendemain.
+  const remplaces = lignes.filter(l => l.nature === "remplacement").sort((a, b) => b.quand - a.quand);
+  document.getElementById("paie-remplaces-carte").className = remplaces.length ? "carte" : "carte cache";
+  document.getElementById("paie-remplaces").innerHTML = remplaces.map(l => {
+    const nom = l.nom_client || (paiementsLocaux.find(x => x.id_local === l.id_local) || {}).nom_client || noms[l.numero_carnet], s = l.resultat || {};
+    let suite = `<div class="petit" style="margin:0;">${etatDeLaRemise(l)}</div>`;
+    if (l.etat === "importe" && s.nouveau_numero) {
+      suite = `<div style="font-size:22px; font-weight:700; color:#0D581A;">Nouveau numéro : ${Number(s.nouveau_numero)}</div>
+        <div class="petit" style="margin:0;">Écris-le sur le nouveau carnet, puis ${estBloque(Number(s.nouveau_numero)) ? "recopie ses pages déjà faites" : `coche ${Number(s.cases) || 0} case(s) sur la page en cours`}.</div>`
+        + (s.declaration ? `<button class="secondaire" style="width:auto; margin:6px 0 0; padding:8px 14px; font-size:15px;" onclick="ouvrirDeclaration('${echapper(l.id_local)}')">Déclaration à faire signer</button>` : `<div class="petit">La déclaration à signer s'imprime dans Core.</div>`);
+    } else if (l.etat !== "erreur" && l.etat !== "importe") suite += `<div class="petit" style="margin:0;">N'écris aucun numéro : attends le nouveau numéro donné par Core.</div>`;
+    return `<div class="page-ligne"><div class="nom">${echapper(nom || "")} — ancien carnet ${Number(l.numero_carnet)}${suite}</div></div>`;
+  }).join("");
+}
+
+async function ouvrirDeclaration(idLocal) {
+  const p = lire("paiements_serveur", []).find(x => x.id_local === idLocal), s = (p && p.resultat) || {};
+  if (!s.declaration) return;
+  const message = document.getElementById("paie-remplaces-message");
+  message.textContent = "";
+  try {
+    await sessionValide();
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/storage/v1/object/authenticated/documents_caisse/${encodeURIComponent(s.declaration)}`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: enTetes().Authorization } }, 30000);
+    if (!reponse.ok) { message.textContent = "La déclaration n'a pas pu être téléchargée. Vérifie Internet, ou imprime-la dans Core."; return; }
+    const fichier = new File([await reponse.blob()], `declaration_IMJ_carnet_${Number(p.numero_carnet)}_devient_${Number(s.nouveau_numero)}.pdf`, { type: "application/pdf" });
+    const local = paiementsLocaux.find(x => x.id_local === idLocal);
+    if (local && !local.declaration_gardee) { garderDansLaTablette(fichier); local.declaration_gardee = true; await stockerPaiement(local); }
+    await partagerFichier(fichier, "paie-remplaces-message");
+  } catch (erreur) {
+    message.textContent = "Pas d'Internet : la déclaration n'a pas pu être téléchargée.";
+  }
 }
 
 // ---- Le recu d'un remboursement de credit ou d'une penalite (comme Core) ------------------
@@ -2135,7 +2206,7 @@ async function telechargerPaiements() {
   if (!(await sessionValide())) return;
   const demandes = [
     ["a_payer", "caisse_a_payer_mobile?select=*&order=numero_carnet.asc"],
-    ["paiements_serveur", `caisse_paiements_mobile?select=id_local,numero_carnet,nature,montant,detail,fait_le,recu_le,statut_import,date_import,erreur_import&${recentes()}&order=recu_le.desc`],
+    ["paiements_serveur", `caisse_paiements_mobile?select=*&${recentes()}&order=recu_le.desc`],
   ];
   try {
     for (const [cle, adresse] of demandes) {
